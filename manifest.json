@@ -1,0 +1,12 @@
+{
+  "display_name": "VRM Tavern 看板娘",
+  "loading_order": 120,
+  "requires": [],
+  "optional": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "dsh-go / VRM 看板娘",
+  "version": "0.3.12",
+  "homePage": "https://github.com/ZIYUNRUIOLONG/st-vrm-tavern",
+  "auto_update": true
+}

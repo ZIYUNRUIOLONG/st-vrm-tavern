@@ -1,0 +1,17 @@
+/* 壳的最小样式；实际样式由 dist/vrm-tavern.js 注入，避免和酒馆主题冲突 */
+#vrmt-root { position: fixed; z-index: 9998; right: 14px; bottom: 84px; }
+#vrmt-root .vrmt-fab {
+  width: 52px; height: 52px; border-radius: 50%; border: 0; cursor: pointer;
+  background: radial-gradient(circle at 30% 30%, #f7d7ff, #8f6bff 60%, #5a3fbf);
+  box-shadow: 0 6px 18px rgba(90,63,191,.45); color: #fff; font-size: 22px;
+}
+#vrmt-panel {
+  position: fixed; z-index: 9999; inset: 0; background: #0b0810;
+  display: none; flex-direction: column;
+}
+#vrmt-panel.open { display: flex; }
+#vrmt-frame { flex: 1; width: 100%; border: 0; background: #000; }
+#vrmt-bar {
+  display: flex; gap: 8px; align-items: center; justify-content: space-between;
+  padding: 8px 12px; background: #171222; color: #e9e3ff; font: 14px/1.4 system-ui, sans-serif;
+}
