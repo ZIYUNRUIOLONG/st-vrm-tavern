@@ -12,7 +12,7 @@
 //
 // 三种相位：card（卡片）→ phone（手机）→ stage（铺满整页的舞台）
 
-const VERSION = '0.3.13';
+const VERSION = '0.3.14';
 
 // 酒馆助手脚本跑在沙箱 iframe 里，真正要挂的是宿主页面（同「小手机」的做法）
 const HOST = (() => {

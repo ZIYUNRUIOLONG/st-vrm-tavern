@@ -2511,46 +2511,94 @@ function pickSpoken(text) {
   return t.replace(/[「」『』“”"]/g, ' ').replace(/[#`*]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-async function speak(text) {
+// 朗读队列：一条一条念。原来是 cancel()+speak() 同步连发，Chrome 上
+// 第二次以后会被吞掉（而 queue 队列里的第一条还能出声），表现就是「只有第一句读」。
+const SQ = { q: [], busy: false };
+
+function speak(text) {
   if (!text || CFG.tts === 'off') return;
   const clean = pickSpoken(text);
-  if (!clean) return;   // 整条都是旁白，不念
-  // 本机服务连不上就歇 60 秒再说，免得每条消息都先等一次失败
+  if (!clean) return;
+  SQ.q.push(clean);
+  if (SQ.q.length > 4) SQ.q.shift();
+  pumpSpeak();
+}
+
+async function pumpSpeak() {
+  if (SQ.busy || !SQ.q.length) return;
+  SQ.busy = true;
+  const clean = SQ.q.shift();
+  try { await speakOnce(clean); } catch (e) {}
+  SQ.busy = false;
+  if (SQ.q.length) setTimeout(pumpSpeak, 120);
+}
+
+async function speakOnce(clean) {
+  const cap = Math.min(60000, clean.length * 320 + 3000);
+
+  // 1) 本机 TTS 服务
   if (CFG.tts === 'local' && !(window.__ttsDown > Date.now())) {
     try {
       const r = await fetch(CFG.ttsBase.replace(/\/$/, '') + '/audio/speech', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(CFG.key ? {} : {}) },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: 'tts-1', input: clean, voice: CFG.voice, mode: 'all' }),
       });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const blob = await r.blob();
-      const ctx = ensureAC(); if (!ctx) throw new Error('no AudioContext');
-      const ab = await blob.arrayBuffer();
-      const audioBuf = await ctx.decodeAudioData(ab.slice(0));
-      const src = ctx.createBufferSource(); src.buffer = audioBuf;
-      const an = ctx.createAnalyser(); an.fftSize = 1024;
-      src.connect(an); an.connect(ctx.destination);
-      MOUTH.analyser = an; MOUTH.active = true; MOUTH.src = src;
-      src.onended = () => { MOUTH.active = false; MOUTH.analyser = null; MOUTH.src = null; };
-      src.start();
+      const ctx = ensureAC();
+      if (!ctx) throw new Error('no AudioContext');
+      if (ctx.state === 'suspended') { try { await ctx.resume(); } catch (e) {} }
+      const audioBuf = await ctx.decodeAudioData(await blob.arrayBuffer());
+      await new Promise((resolve) => {
+        const src = ctx.createBufferSource(); src.buffer = audioBuf;
+        const an = ctx.createAnalyser(); an.fftSize = 1024;
+        src.connect(an); an.connect(ctx.destination);
+        MOUTH.analyser = an; MOUTH.active = true; MOUTH.src = src;
+        let done = false;
+        const fin = () => {
+          if (done) return; done = true;
+          MOUTH.active = false; MOUTH.analyser = null; MOUTH.src = null;
+          resolve();
+        };
+        src.onended = fin;
+        try { src.start(0); } catch (e) { fin(); }
+        setTimeout(fin, cap + 3000);
+      });
       return;
     } catch (e) {
       window.__ttsDown = Date.now() + 60000;
-      if (window.__diag) window.__diag('ev=vttserr&u=' + encodeURIComponent((CFG.ttsBase||'') + '/audio/speech') + '&m=' + encodeURIComponent(e.message));
+      if (window.__diag) window.__diag('ev=vttserr&u=' + encodeURIComponent((CFG.ttsBase || '') + '/audio/speech') + '&m=' + encodeURIComponent(e.message));
       const log = $('chatlog');
-      if (log) { const d = document.createElement('div'); d.className = 'msg sys'; d.textContent = '本机 TTS 失败：' + e.message + '（改用浏览器语音）'; log.appendChild(d); log.scrollTop = 1e9; }
+      if (log) {
+        const d = document.createElement('div'); d.className = 'msg sys';
+        d.textContent = '本机 TTS 失败：' + e.message + '（改用浏览器语音）';
+        log.appendChild(d); log.scrollTop = 1e9;
+      }
     }
   }
+
+  // 2) 浏览器语音：先 cancel，隔一点再 speak，别同帧连发
   if (!('speechSynthesis' in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(clean);
-    u.lang = 'zh-CN'; u.rate = 1.05;
-    MOUTH.procUntil = performance.now() + Math.min(60000, clean.length * 260);
-    u.onend = () => { MOUTH.procUntil = 0; };
-    window.speechSynthesis.speak(u);
-  } catch (e) {}
+  await new Promise((resolve) => {
+    const ss = window.speechSynthesis;
+    try {
+      if (ss.speaking || ss.pending) ss.cancel();
+      const u = new SpeechSynthesisUtterance(clean);
+      u.lang = 'zh-CN'; u.rate = 1.05; u.volume = 1;
+      let done = false;
+      const fin = () => {
+        if (done) return; done = true;
+        if (MOUTH.procUntil && MOUTH.procUntil > performance.now()) MOUTH.procUntil = 0;
+        resolve();
+      };
+      u.onend = fin;
+      u.onerror = fin;
+      MOUTH.procUntil = performance.now() + cap;
+      setTimeout(() => { try { ss.speak(u); } catch (e) { fin(); } }, 90);
+      setTimeout(fin, cap + 1500);
+    } catch (e) { resolve(); }
+  });
 }
 
 // ---- 聊天 ----
