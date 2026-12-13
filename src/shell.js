@@ -12,7 +12,7 @@
 //
 // 三种相位：card（卡片）→ phone（手机）→ stage（铺满整页的舞台）
 
-const VERSION = '0.3.12';
+const VERSION = '0.3.13';
 
 // 酒馆助手脚本跑在沙箱 iframe 里，真正要挂的是宿主页面（同「小手机」的做法）
 const HOST = (() => {
@@ -46,18 +46,22 @@ const CORE_CANDIDATES = [
     '/vrm-core.html',
 ];
 
+// 低配设备：房间（24MB glb + 阴影）默认不开，进舞台也不强开
+const LOW_MEM = ((navigator.deviceMemory || 8) <= 4) || ((navigator.hardwareConcurrency || 8) <= 4);
+
 export const state = {
     coreUrl: null,
     ready: false,
     phase: 'card',      // card | phone | stage
     page: 'home',       // home | model | profile | settings（手机内页）
     fps: 0,
-    room: true,
+    room: !LOW_MEM,
     roomOff: false,     // 因为帧率太低被自动关掉
     lastMessage: null,
     emotion: '',
     modelUrl: 'vrm/aliechka.vrm',
     stats: null,
+    lastErr: '',
     log: [],            // 传音记录 {me,text,t}
     voice: true,        // 她说话时念出来（口型由主程序跟着音频走）
     off: false,         // 手动关闭后不再占 GPU，右下角留一个小圆钮
@@ -310,6 +314,25 @@ function build() {
     root.append(frame, ui, bubble, closeStage, toast);
     D.body.appendChild(root);
 
+    // iframe 里 WebGL 上下文丢了（手机显存不足）→ 退回手机页，别把整页拖死
+    window.addEventListener('message', (ev) => {
+        const d = ev.data || {};
+        if (d.vrmt === 'ctxlost' && S.phase === 'stage') {
+            setPhase('phone', 'model');
+            toast('手机显存不够，已退回手机');
+        }
+    });
+
+    // 出啥错都留个痕迹，手机上没法开控制台，靠设置页那一行排错
+    window.addEventListener('error', (ev) => {
+        S.lastErr = String((ev && (ev.message || ev.error)) || '');
+        try { toast('插件出错：' + S.lastErr.slice(0, 60)); } catch (e) {}
+    });
+    window.addEventListener('unhandledrejection', (ev) => {
+        const r = ev && ev.reason;
+        S.lastErr = 'promise: ' + String((r && (r.message || r)) || '');
+    });
+
     startClock();
 }
 
@@ -440,6 +463,7 @@ function pageHome() {
       <div class="pcard" style="margin-top:18px">
         <h4>状态</h4>
         <p>渲染 ${S.fps ? S.fps.toFixed(0) + ' 帧/秒' : '—'} · 房间 ${S.room ? '开' : '关'} · 引擎 ${VERSION}</p>
+        ${S.lastErr ? `<p style="color:#FF9F9F">上次错误：${String(S.lastErr).slice(0,120)}</p>` : ''}
       </div>`;
 }
 
@@ -493,7 +517,7 @@ function pageSettings() {
       <div class="ptitle"><button class="back" data-act="home">‹ 桌面</button><b>设置</b></div>
       <div class="pcard">
         <h4>舞台房间</h4>
-        <p>进舞台时默认开房间；低于 20 帧会自动关掉，省得卡成幻灯片。</p>
+        <p>进舞台时默认开房间；低于 20 帧会自动关掉，省得卡成幻灯片。${LOW_MEM ? '（你这台手机会默认关着，进舞台更稳）' : ''}</p>
         <button data-act="toggle-room" style="margin-top:10px;border:0;border-radius:12px;padding:9px 14px;
           font:inherit;font-weight:600;background:${S.room ? '#34C759' : '#3a3f4d'};color:#fff;cursor:pointer">
           房间 ${S.room ? '开' : '关'}</button>

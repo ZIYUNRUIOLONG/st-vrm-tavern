@@ -6,7 +6,7 @@
   "js": "index.js",
   "css": "style.css",
   "author": "dsh-go / VRM 看板娘",
-  "version": "0.3.12",
-  "homePage": "https://github.com/ZIYUNRUIOLONG/st-vrm-tavern",
+  "version": "0.1.0",
+  "homePage": "https://github.com/yourname/st-vrm-tavern",
   "auto_update": true
 }

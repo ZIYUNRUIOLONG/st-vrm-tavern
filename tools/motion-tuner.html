@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>动作调参台 · Motion Tuner</title>
+<style>
+  :root { --bg:#12141c; --fg:#e8eaf2; --dim:#8b93a7; --line:#2a2f3d; --acc:#5eead4; --warn:#fbbf24; --bad:#f87171; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:13px/1.5 system-ui,-apple-system,"Noto Sans SC",sans-serif; overflow:hidden; }
+  #cv { position:fixed; left:0; top:0; width:100%; height:100%; display:block; }
+  #panel { position:fixed; right:0; top:0; bottom:0; width:min(390px,58vw); overflow-y:auto; background:rgba(18,20,28,.93);
+    backdrop-filter:blur(10px); border-left:1px solid var(--line); padding:10px 12px 80px; }
+  #panel.wide { width:100%; }
+  h1 { font-size:14px; margin:0 0 8px; letter-spacing:.5px; }
+  h1 small { color:var(--dim); font-weight:400; }
+  .row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  .card { border:1px solid var(--line); border-radius:9px; padding:8px 9px; margin:7px 0; background:#181b25; }
+  .card.off { opacity:.45; }
+  .card h3 { font-size:12px; margin:0 0 6px; display:flex; align-items:center; gap:6px; }
+  .kind { font-size:10px; padding:1px 5px; border-radius:4px; background:#2a3550; color:#9fc0ff; }
+  .total { margin-left:auto; font-size:11px; color:var(--dim); }
+  .total.hot { color:var(--warn); }
+  label.f { display:block; margin:5px 0; font-size:11px; color:var(--dim); }
+  label.f span { float:right; color:var(--fg); font-variant-numeric:tabular-nums; }
+  input[type=range] { width:100%; margin:2px 0 0; accent-color:var(--acc); height:18px; }
+  select, button, textarea { background:#20242f; color:var(--fg); border:1px solid var(--line); border-radius:6px;
+    padding:4px 6px; font:inherit; font-size:12px; }
+  button { cursor:pointer; }
+  button.pri { background:#1e4d47; border-color:#2c6b63; color:#b8fff2; }
+  button.del { color:var(--bad); padding:2px 6px; }
+  textarea { width:100%; height:150px; font:11px/1.45 ui-monospace,Menlo,monospace; color:#b6f5e8; }
+  #status { position:fixed; left:10px; top:10px; font-size:11px; color:var(--dim); background:rgba(18,20,28,.8);
+    padding:5px 8px; border-radius:6px; border:1px solid var(--line); max-width:min(420px,52vw); }
+  #st { font:11px/1.5 ui-monospace,monospace; white-space:pre-wrap; margin-top:6px; }
+  .pass { color:#4ade80; } .fail { color:var(--bad); }
+  #hint { position:fixed; left:10px; bottom:10px; font-size:11px; color:var(--dim); background:rgba(18,20,28,.75);
+    padding:4px 8px; border-radius:6px; }
+  @media (max-width:720px){ #panel{ width:100%; top:auto; height:52vh; border-left:0; border-top:1px solid var(--line);} #cv{height:48vh;} }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="status">加载中…</div>
+<div id="hint">实时：尾尖 0° · 耳 0°</div>
+
+<div id="panel">
+  <h1>动作调参台 <small>Aeloria 式参数化动作</small></h1>
+  <div class="row">
+    <select id="model"></select>
+    <button id="btnReload">重载</button>
+    <button id="btnCollapse">收起</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="chkIdle" checked> 待机组</label>
+    <button class="pri" id="btnTest">自检</button>
+    <button id="btnReset">重置默认</button>
+  </div>
+  <div class="row" id="presets"></div>
+  <div id="moves"></div>
+  <div class="row">
+    <select id="addKind">
+      <option value="oscillate">Oscillate 摆动</option>
+      <option value="noise">Noise 噪声漂移</option>
+      <option value="randomSelect">RandomSelect 随机抽动</option>
+      <option value="rotate">Rotate 自转</option>
+    </select>
+    <button id="btnAdd">+ 加动作</button>
+    <button id="btnExport">导出 JSON</button>
+  </div>
+  <textarea id="out" readonly></textarea>
+  <div id="st"></div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+    "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.6.1/lib/three-vrm.module.min.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+import { MotionRig, discoverRig, defaultSpec } from './motion-spec.js';
+
+const $ = (id) => document.getElementById(id);
+const status = (m) => { $('status').textContent = m; };
+const MODELS = [
+  { id: 'aliechka', file: '../vrm/aliechka.vrm', note: '狐狸耳尾（sippo 14 节）' },
+  { id: 'mia', file: '../vrm/mia.vrm', note: '兔耳' },
+  { id: 'flare', file: '../vrm/flare.vrm', note: '85MB，手机慎用' },
+];
+
+// ---------- 三视图 ----------
+const canvas = $('cv');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x12141c);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 100);
+camera.position.set(0, 1.15, 3.0);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 1.0, 0);
+controls.enableDamping = true;
+controls.maxDistance = 8;
+
+scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x223044, 1.5));
+const dl = new THREE.DirectionalLight(0xffffff, 1.4); dl.position.set(2, 4, 3); scene.add(dl);
+const grid = new THREE.GridHelper(6, 12, 0x2a3550, 0x1d2230); scene.add(grid);
+
+function resize() {
+  const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+
+// ---------- 状态 ----------
+let vrm = null, rig = null, mixerDt = 0, nextTime = 0;
+let spec = defaultSpec();
+let frameMs = 0;
+let tipBone = null, tipRest = null, tipRestL = null, earBone = null, earRest = null, earRestL = null, liveT = 0;
+let modelInfo = '', testInfo = '';
+function refreshStatus() { status(modelInfo + (testInfo ? ' · ' + testInfo : '')); }
+
+function carryTime() {
+  const t = rig ? rig.time : 0;
+  return t;
+}
+function rebuild() {
+  if (!vrm) return;
+  const t = carryTime();
+  if (rig) rig.reset();                     // 先回静止姿态，否则会把当前姿势当静止姿态重抓
+  rig = new MotionRig(vrm, spec, { seed: 20251212 });
+  rig.time = t;
+  $('chkIdle').checked = rig.isGroupOn('idle');
+  const tl = (rig.rig.tail || []); tipBone = tl[tl.length - 1] || null;
+  tipRest = tipBone ? tipBone.getWorldQuaternion(new THREE.Quaternion()) : null;
+  tipRestL = tipBone ? tipBone.quaternion.clone() : null;
+  const el = (rig.rig.earL || []); earBone = el[el.length - 1] || null;
+  earRest = earBone ? earBone.getWorldQuaternion(new THREE.Quaternion()) : null;
+  earRestL = earBone ? earBone.quaternion.clone() : null;
+  renderMoves();
+}
+function currentGroup() { return (spec.groups && spec.groups.idle) || null; }
+function movements() { const g = currentGroup(); return g ? g.movements : []; }
+
+// ---------- 加载 ----------
+const loader = new GLTFLoader();
+loader.register((p) => new VRMLoaderPlugin(p));
+
+function loadModel(entry) {
+  if (!entry) return;
+  status('加载 ' + entry.id + ' …');
+  loader.load(entry.file, (gltf) => {
+    if (vrm) { scene.remove(vrm.scene); VRMUtils.deepDispose(vrm.scene); }
+    vrm = gltf.userData.vrm;
+    if (!vrm) { status('不是 VRM：' + entry.file); return; }
+    VRMUtils.removeUnnecessaryVertices(vrm.scene);
+    vrm.scene.rotation.y = Math.PI;            // 面向相机
+    scene.add(vrm.scene);
+    try { vrm.humanoid.resetNormalizedPose(); } catch (e) {}
+    vrm.scene.updateMatrixWorld(true);
+    const found = discoverRig(vrm);
+    rig = null; rebuild();
+    const info = rig.info;
+    modelInfo = entry.id + ' · 尾 ' + found.tail.length + ' / 耳L ' + found.earL.length + ' / 耳R ' + found.earR.length
+      + ' · 动作 ' + info.movements + (info.missing.length ? ' · 缺失 ' + info.missing.join(',') : '');
+    testInfo = '';
+    refreshStatus();
+    runSelfTest(true);
+  }, (e) => { if (e.total) status('加载 ' + Math.round(e.loaded / e.total * 100) + '%'); },
+     (err) => { status('加载失败：' + entry.file + ' (404?)'); console.error(err); });
+}
+
+// ---------- 面板 ----------
+// 这些默认值必须和 motion-spec.js 里 ?: 的兜底完全一致，否则滑杆显示的和实际跑的是两回事
+const DFLT = {
+  oscillate: { chain: 'tail', axis: 'z', ampDeg: 3, hz: 0.1, wave: 'sin', phaseStep: 0, falloff: 1 },
+  noise: { chain: 'tail', axis: 'z', ampDeg: 3, noiseSpeed: 0.5, seed: 1, falloff: 1 },
+  rotate: { target: 'tail', axis: 'y', speedDeg: 45 },
+  randomSelect: { idleWeight: 4, attack: 0.1, release: 0.25, hold: 0.12, intervalSec: [1.4, 3.8] },
+};
+const FIELDS = {
+  oscillate: [
+    ['chain', 'select', ['tail', 'earL', 'earR', 'extra']],
+    ['axis', 'select', ['x', 'y', 'z']],
+    ['ampDeg', 'range', 0, 20, 0.5, '每节角度°'],
+    ['hz', 'range', 0.01, 2, 0.01, '频率 Hz'],
+    ['wave', 'select', ['sin', 'triangle', 'square', 'pulse']],
+    ['phaseStep', 'range', 0, 0.4, 0.01, '逐节相位延迟'],
+    ['falloff', 'range', 0.4, 1, 0.01, '逐节衰减'],
+  ],
+  noise: [
+    ['chain', 'select', ['tail', 'earL', 'earR', 'extra']],
+    ['axis', 'select', ['x', 'y', 'z']],
+    ['ampDeg', 'range', 0, 20, 0.5, '每节角度°'],
+    ['noiseSpeed', 'range', 0.05, 3, 0.05, '噪声速度'],
+    ['seed', 'range', 1, 99, 1, '种子'],
+    ['falloff', 'range', 0.4, 1, 0.01, '逐节衰减'],
+  ],
+  rotate: [
+    ['target', 'select', ['tail', 'earL', 'earR', 'extra']],
+    ['axis', 'select', ['x', 'y', 'z']],
+    ['speedDeg', 'range', -360, 360, 5, '速度°/秒'],
+  ],
+  randomSelect: [
+    ['idleWeight', 'range', 0, 20, 0.5, '不动权重'],
+    ['intervalMin', 'range', 0.2, 10, 0.1, '最短间隔秒'],
+    ['intervalMax', 'range', 0.2, 10, 0.1, '最长间隔秒'],
+    ['attack', 'range', 0.02, 0.6, 0.01, '淡入秒'],
+    ['release', 'range', 0.05, 1.2, 0.01, '淡出秒'],
+    ['hold', 'range', 0, 1, 0.01, '保持秒'],
+  ],
+};
+const labelOf = (key) => ({ chain: '链路', target: '目标', axis: '轴', wave: '波形' }[key] || key);
+
+function normKind(m) { return m.kind === 'randomselect' ? 'randomSelect' : m.kind; }
+function fillDefaults(m) {
+  const d = DFLT[normKind(m)] || {};
+  for (const k in d) if (m[k] === undefined) m[k] = Array.isArray(d[k]) ? d[k].slice() : d[k];
+}
+function getF(m, key) {
+  const iv = m.intervalSec || DFLT.randomSelect.intervalSec;
+  if (key === 'intervalMin') return iv[0];
+  if (key === 'intervalMax') return iv[1];
+  return m[key];
+}
+function setF(m, key, v) {
+  if (key === 'intervalMin' || key === 'intervalMax') {
+    const iv = (m.intervalSec || DFLT.randomSelect.intervalSec).slice();
+    if (key === 'intervalMin') { iv[0] = v; if (iv[1] < v) iv[1] = v; } else { iv[1] = Math.max(v, iv[0]); }
+    m.intervalSec = iv;
+    return;
+  }
+  m[key] = v;
+}
+// 链条末端累计角度：直接告诉你会不会卷成圈
+function chainTotal(m) {
+  if (!rig || !rig.rig) return null;
+  const n = (rig.rig[m.chain] || []).length;
+  if (!n) return null;
+  const fo = m.falloff == null ? 1 : m.falloff;
+  const sum = Math.abs(fo - 1) < 1e-9 ? n : (1 - Math.pow(fo, n)) / (1 - fo);
+  const modK = (rig.modulate[m.chain] || {}).amp == null ? 1 : rig.modulate[m.chain].amp;
+  return Math.abs(m.ampDeg == null ? 3 : m.ampDeg) * sum * modK;
+}
+
+function renderMoves() {
+  const box = $('moves');
+  box.innerHTML = '';
+  movements().forEach((m, i) => {
+    fillDefaults(m);
+    const card = document.createElement('div');
+    card.className = 'card';
+    const h = document.createElement('h3');
+    const badge = document.createElement('span');
+    badge.className = 'kind'; badge.textContent = normKind(m);
+    const name = document.createElement('span'); name.textContent = m.label || ('动作 ' + (i + 1));
+    const del = document.createElement('button'); del.className = 'del'; del.textContent = '✕';
+    del.onclick = () => { movements().splice(i, 1); rebuild(); };
+    const tot = document.createElement('span'); tot.className = 'total';
+    h.append(badge, name, del, tot);
+    card.append(h);
+
+    for (const f of (FIELDS[normKind(m)] || [])) {
+      const [key, type] = f;
+      const a = f[2], b = f[3], step = f[4];
+      const val = getF(m, key);
+      const lab = document.createElement('label');
+      lab.className = 'f';
+      lab.textContent = (f[5] || labelOf(key)) + ' ';
+      let inp;
+      if (type === 'select') {
+        const num = document.createElement('span'); num.textContent = val;
+        lab.append(num);
+        inp = document.createElement('select');
+        for (const o of a) { const op = document.createElement('option'); op.value = o; op.textContent = o; inp.append(op); }
+        inp.value = val;
+        inp.onchange = () => { setF(m, key, inp.value); rebuild(); };
+      } else {
+        const num = document.createElement('span'); num.textContent = val;
+        lab.append(num);
+        inp = document.createElement('input');
+        inp.type = 'range'; inp.min = a; inp.max = b; inp.step = step; inp.value = val;
+        inp.oninput = () => { setF(m, key, parseFloat(inp.value)); num.textContent = inp.value; rebuild(); };
+      }
+      lab.append(inp);
+      card.append(lab);
+    }
+
+    // RandomSelect 的每个加权姿态（Aeloria 的 Options）：可多目标、可加/删
+    if (normKind(m) === 'randomSelect') {
+      m.options = m.options || [];
+      m.options.forEach((o, oi) => {
+        const row = document.createElement('div');
+        row.className = 'row';
+        const st = document.createElement('select');
+        for (const t of ['earL', 'earR', 'tail', 'extra']) {
+          const op = document.createElement('option'); op.value = t; op.textContent = t;
+          if ((o.target || 'earL') === t) op.selected = true;
+          st.append(op);
+        }
+        st.onchange = () => { o.target = st.value; rebuild(); };
+        const ax = document.createElement('select');
+        for (const t of ['x', 'y', 'z']) {
+          const op = document.createElement('option'); op.value = t; op.textContent = t;
+          if ((o.axis || 'x') === t) op.selected = true;
+          ax.append(op);
+        }
+        ax.onchange = () => { o.axis = ax.value; rebuild(); };
+        const ang = document.createElement('input');
+        ang.type = 'range'; ang.min = 2; ang.max = 80; ang.step = 1; ang.value = o.angleDeg == null ? 20 : o.angleDeg;
+        ang.style.width = '84px';
+        ang.oninput = () => { o.angleDeg = parseFloat(ang.value); rebuild(); };
+        const txt = document.createElement('span'); txt.textContent = '姿态' + (oi + 1) + ' ' + ang.value + '°';
+        const rm = document.createElement('button'); rm.className = 'del'; rm.textContent = '✕';
+        rm.onclick = () => { m.options.splice(oi, 1); rebuild(); };
+        row.append(txt, st, ax, ang, rm);
+        card.append(row);
+      });
+      const addOp = document.createElement('button');
+      addOp.textContent = '+ 加姿态';
+      addOp.onclick = () => { m.options.push({ target: 'earL', axis: 'x', angleDeg: 20, weight: 1 }); rebuild(); };
+      card.append(addOp);
+    }
+
+    if (normKind(m) === 'oscillate' || normKind(m) === 'noise') {
+      const d = chainTotal(m);
+      if (d != null) {
+        tot.textContent = '末端累计 ' + d.toFixed(1) + '°';
+        if (d > 60) { tot.classList.add('hot'); tot.textContent += ' ⚠ 会卷圈'; }
+      }
+    }
+    box.append(card);
+  });
+}
+
+// ---------- 预设（演示 AI 调参） ----------
+const PRESETS = {
+  '平常': {},
+  '兴奋': { tail: { amp: 1.6, hz: 1.9 }, earL: { amp: 1.3 }, earR: { amp: 1.3 } },
+  '困倦': { tail: { amp: 0.45, hz: 0.35 }, earL: { amp: 0.5 }, earR: { amp: 0.5 } },
+  '警觉': { tail: { amp: 0.5, hz: 2.6 }, earL: { amp: 1.8, hz: 0.8 }, earR: { amp: 1.8, hz: 0.8 } },
+};
+function renderPresets() {
+  const box = $('presets');
+  box.innerHTML = '';
+  for (const name in PRESETS) {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.onclick = () => {
+      rig.setModulate(JSON.parse(JSON.stringify(PRESETS[name])));
+      renderMoves();
+    };
+    box.append(b);
+  }
+}
+
+// ---------- 自检 ----------
+function runSelfTest(quiet) {
+  const st = $('st');
+  st.textContent = '';
+  if (!rig || !vrm) { st.textContent = '先加载模型'; return; }
+  const lines = [];
+  let bad = 0;
+  const t = (name, cond, extra) => { lines.push((cond ? '<span class="pass">PASS ' : '<span class="fail">FAIL ') + name + '</span>' + (extra ? '  ' + extra : '')); if (!cond) bad++; };
+
+  const human = new Set();
+  const hb = vrm.humanoid.humanBones;
+  for (const k in hb) if (hb[k] && hb[k].node) human.add(hb[k].node);
+  const hSnap = [...human].map((n) => n.quaternion.clone());
+
+  const recs = rig.records;
+  const snap = recs.map((r) => r.node.quaternion.clone());
+  t('驱动骨 ' + recs.length + ' 根（非人形）', recs.length > 0);
+  t('弹簧骨 ' + (rig.springSet ? rig.springSet.size : 0) + ' 根（需 postUpdate 叠加）', true);
+  t('登记的骨没有一根是人形骨', recs.every((r) => !human.has(r.node)));
+  // 只跑 rig.update：人形骨必须一根都不动（vrm.update 自己会重写人形骨，不能混在一起测）
+  for (let i = 0; i < 30; i++) rig.update(1 / 60);
+  t('人形骨未被写入', [...human].every((n, i) => n.quaternion.equals(hSnap[i])));
+
+  const t0 = performance.now();
+  for (let i = 0; i < 120; i++) { rig.update(1 / 60); vrm.update(1 / 60); rig.postUpdate(); }
+  const ms = (performance.now() - t0) / 120;
+  frameMs = ms;
+  let nan = false;
+  for (const r of recs) if (!isFinite(r.node.quaternion.x) || !isFinite(r.node.quaternion.w)) nan = true;
+  t('无 NaN', !nan);
+  let moved = 0;
+  recs.forEach((r) => { if (r.node.quaternion.angleTo(snap[recs.indexOf(r)]) > 1e-4) moved++; });
+  t('有 ' + moved + '/' + recs.length + ' 根在动', moved > 0);
+  let maxDev = 0;
+  for (const r of recs) {
+    const mv = [...rig.groups.get('idle').movements].find((m) => (m.recs || []).some((it) => it.r === r));
+    if (!mv || mv.totalDeg == null) continue;
+    maxDev = Math.max(maxDev, mv.totalDeg);
+  }
+  t('末端累计 ' + maxDev.toFixed(1) + '° ' + (maxDev > 60 ? '（偏大，会卷圈）' : '（安全）'), maxDev <= 60);
+  t('单帧 ' + ms.toFixed(2) + ' ms（含 vrm.update）', ms < 8);
+
+  st.innerHTML = lines.join('\n') + '\n<span class="' + (bad ? 'fail' : 'pass') + '">=== ' + (bad ? bad + ' 项失败' : '全部通过') + ' ===</span>';
+  testInfo = (bad ? '自检 FAIL ' + bad + ' 项' : '自检通过') + ' · ' + recs.length + ' 根在动 · ' + ms.toFixed(2) + 'ms/帧';
+  refreshStatus();
+  if (!quiet) console.log(lines.join('\n'));
+}
+
+// ---------- 循环 ----------
+let last = performance.now();
+function loop() {
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  let dt = (now - last) / 1000; last = now;
+  if (dt > 0.1) dt = 0.1;
+  controls.update();
+  if (rig && vrm) {
+    // 顺序铁律：先写动作，再 vrm.update（弹簧骨在这之后采样）
+    rig.update(dt);
+    vrm.update(dt);
+    rig.postUpdate();   // 弹簧骨（耳朵/尾巴根）在物理覆写之后再叠一次
+  }
+  liveT += dt;
+  if (liveT > 0.2) {
+    liveT = 0;
+    const a = (b, r) => (b && r) ? (b.getWorldQuaternion(_lq).angleTo(r) * 180 / Math.PI) : 0;
+    const lq = (b, r) => (b && r) ? (b.quaternion.angleTo(r) * 180 / Math.PI) : 0;
+    $('hint').textContent = '尾尖 ' + a(tipBone, tipRest).toFixed(1) + '° / 局部 ' + lq(tipBone, tipRestL).toFixed(1)
+      + '° · 耳 世界 ' + a(earBone, earRest).toFixed(1) + '° / 局部 ' + lq(earBone, earRestL).toFixed(1)
+      + '° · t=' + (rig ? rig.time.toFixed(1) : '0') + 's';
+  }
+  renderer.render(scene, camera);
+}
+const _lq = new THREE.Quaternion();
+
+// ---------- 交互 ----------
+const ADD_DEFAULT = {
+  oscillate: { kind: 'oscillate', label: '新摆动', chain: 'tail', axis: 'z', ampDeg: 5, hz: 0.1, wave: 'sin', phaseStep: 0.08, falloff: 0.86 },
+  noise: { kind: 'noise', label: '新噪声', chain: 'tail', axis: 'x', ampDeg: 2, noiseSpeed: 0.5, seed: 7, falloff: 0.9 },
+  randomSelect: { kind: 'randomSelect', label: '新抽动', target: 'earL', axis: 'x', angleDeg: 25, idleWeight: 5, intervalSec: [1.4, 3.8], attack: 0.1, release: 0.25, hold: 0.12 },
+  rotate: { kind: 'rotate', label: '新自转', target: 'earL', axis: 'y', speedDeg: 45 },
+};
+
+$('model').innerHTML = MODELS.map((m) => '<option value="' + m.id + '">' + m.id + ' · ' + m.note + '</option>').join('');
+$('model').onchange = () => loadModel(MODELS.find((m) => m.id === $('model').value));
+$('btnReload').onclick = () => loadModel(MODELS.find((m) => m.id === $('model').value));
+$('chkIdle').onchange = () => { if (rig) rig.setGroup('idle', $('chkIdle').checked); };
+$('btnTest').onclick = () => runSelfTest(false);
+$('btnReset').onclick = () => { spec = defaultSpec(); rebuild(); renderMoves(); };
+$('btnAdd').onclick = () => { const k = $('addKind').value; movements().push(JSON.parse(JSON.stringify(ADD_DEFAULT[k]))); rebuild(); };
+$('btnExport').onclick = () => {
+  const out = { version: 1, rigs: spec.rigs || {}, groups: { idle: { enabled: true, movements: movements() } }, modulate: rig ? rig.modulate : {} };
+  $('out').value = JSON.stringify(out, null, 2);
+  $('out').select();
+  try { navigator.clipboard && navigator.clipboard.writeText($('out').value); } catch (e) {}
+};
+$('btnCollapse').onclick = () => { $('panel').classList.toggle('wide'); setTimeout(resize, 60); };
+
+resize(); renderPresets(); loop();
+loadModel(MODELS[0]);
+</script>
+</body>
+</html>

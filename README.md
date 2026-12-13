@@ -13,8 +13,7 @@
    酒馆助手 → 脚本管理 → 新建 → 粘贴 `dist/vrm-tavern.js` → 启用 → 刷新页面
 
 2. **扩展**
-   酒馆 → 扩展 → 安装扩展 → 粘 https://github.com/ZIYUNRUIOLONG/st-vrm-tavern → 安装 → 启用
-   （或把整个目录放进 `data/<用户>/extensions/third-party/st-vrm-tavern/`）
+   把整个目录放进 `data/<用户>/extensions/third-party/st-vrm-tavern/`，在扩展面板启用
 
 ## 素材放哪
 

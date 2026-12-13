@@ -1,0 +1,3226 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#15171c">
+<title>VRM 查看器</title>
+<style>
+  :root{color-scheme:dark}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;overflow:hidden;background:#15171c;color:#e8eaef;
+    font:14px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+    user-select:none;-webkit-user-select:none}
+  #c{display:block;width:100%;height:100%;touch-action:none}
+  #stage{position:fixed;left:0;right:0;top:0;bottom:0;background:#15171c;
+    background-size:cover;background-position:center;background-repeat:no-repeat}
+  #status{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;
+    font-size:12px;line-height:1.4;color:#9aa4b5;pointer-events:none;
+    text-shadow:0 1px 3px #000;word-break:break-all}
+  #status b{color:#e8eaef;font-weight:600}
+  #hud{position:fixed;left:0;right:0;bottom:0;padding:10px 10px calc(10px + env(safe-area-inset-bottom));
+    display:flex;flex-direction:column;gap:7px;
+    background:linear-gradient(to top,rgba(10,12,16,.94),rgba(10,12,16,.6) 62%,rgba(10,12,16,0));
+    pointer-events:none}
+  #hud>*{pointer-events:auto}
+  /* ---- 小窗模式（?mini=1）：给手机形卡片用，只留模型 ---- */
+  html.mini #hud,html.mini #status,html.mini #hint,html.mini #chatdock,html.mini #menupanel,html.mini #cfgmodal{display:none!important}
+  html.mini #stage{background:radial-gradient(120% 90% at 50% 18%,#252b3d 0%,#12151d 55%,#0a0c11 100%)}
+  html.mini #c{width:100%;height:100%}
+  .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .btn{appearance:none;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.09);
+    color:#e8eaef;padding:8px 12px;border-radius:10px;font-size:13px;font-family:inherit;
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  .btn:active{transform:scale(.97)}
+  .btn.on{background:#4f8cff;border-color:#4f8cff;color:#fff}
+  .btn.primary{background:#3f7bff;border-color:#3f7bff;color:#fff;font-weight:600}
+  .chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:1px;scrollbar-width:none}
+  .chips::-webkit-scrollbar{display:none}
+  .chip{flex:0 0 auto;appearance:none;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.07);
+    color:#dfe4ec;padding:6px 13px;border-radius:18px;font-size:13px;font-family:inherit;
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  .chip.on{background:#8a5cff;border-color:#8a5cff;color:#fff}
+  .chip.act.on{background:#22c55e;border-color:#22c55e;color:#fff}
+  .dim{color:#7d8698;font-size:13px;padding:6px 2px}
+  #drop{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+    background:rgba(10,12,16,.86);border:2px dashed #4f8cff;font-size:16px;color:#cfd6e2;
+    opacity:0;pointer-events:none;transition:opacity .15s;z-index:20}
+  #drop.show{opacity:1}
+  #hint{position:fixed;inset:0;display:flex;flex-direction:column;gap:10px;align-items:center;justify-content:center;
+    pointer-events:none;color:#5d6675;font-size:15px;text-align:center;padding:24px}
+  #hint span{font-size:12px;color:#49505c;max-width:260px}
+  .hide{display:none!important}
+  #meshpanel{position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 40px);bottom:88px;z-index:30;
+    background:rgba(18,21,26,.97);border:1px solid rgba(255,255,255,.14);border-radius:12px;
+    padding:10px 12px;overflow:auto;display:none}
+  #meshpanel.show{display:block}
+  /* 聊天面板 */
+  #chatdock{position:fixed;left:8px;right:8px;bottom:calc(58px + env(safe-area-inset-bottom));z-index:26;
+    background:rgba(18,21,26,.96);border:1px solid rgba(255,255,255,.14);border-radius:14px;display:flex;flex-direction:column;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+  #chatdock.min{display:block}
+  #chatlog{max-height:34vh;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:13px;line-height:1.5}
+  #chatdock.min #chatlog{display:none}
+  .msg{max-width:86%;padding:7px 10px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
+  .msg.me{align-self:flex-end;background:#2a4d7a;color:#eaf2ff}
+  .msg.her{align-self:flex-start;background:rgba(255,255,255,.08);color:#e8e8ea}
+  .msg.sys{align-self:center;background:none;color:#7c8794;font-size:11.5px}
+  #chatbar{display:flex;gap:6px;padding:8px;border-top:1px solid rgba(255,255,255,.1)}
+  #chatinput{flex:1;min-width:0;padding:9px 11px;border-radius:9px;border:1px solid #333;background:#15181d;color:#e8e8ea;font-size:14px}
+  #chatbar .btn{padding:8px 12px;font-size:13px}
+  /* 设置弹层 */
+  #cfgmodal{position:fixed;inset:0;z-index:40;display:none;background:rgba(0,0,0,.62);padding:14px;overflow-y:auto}
+  #cfgmodal.show{display:block}
+  #cfgbox{max-width:560px;margin:24px auto;background:#14171c;border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:14px}
+  #cfgbox label{display:block;font-size:12px;color:#8f99a9;margin:10px 0 4px}
+  #cfgbox input,#cfgbox textarea,#cfgbox select{width:100%;padding:9px 10px;border-radius:8px;border:1px solid #333;background:#0f1216;color:#e8e8ea;font-size:13px}
+  #cfgbox textarea{min-height:76px;resize:vertical}
+  #cfgbox .row2{display:flex;gap:8px}
+  #cfgbox .row2>*{flex:1}
+  #menupanel{position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 40px);
+    bottom:calc(96px + env(safe-area-inset-bottom));z-index:30;display:none;overflow-y:auto;
+    background:rgba(18,21,26,.985);border:1px solid rgba(255,255,255,.14);border-radius:14px;
+    padding:12px 14px 16px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+  #menupanel.show{display:block}
+  #menupanel h4{margin:14px 0 8px;font-size:12px;font-weight:600;color:#8f99a9;letter-spacing:.06em}
+  #menupanel h4:first-of-type{margin-top:6px}
+  #menupanel .chips{flex-wrap:wrap;overflow:visible}
+  #menupanel .btn{font-size:13px;padding:7px 12px}
+  .mhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+  .mhead span{font-size:14px;font-weight:600;color:#e8eaef}
+  .lrow{display:flex;align-items:center;gap:10px;font-size:13px;color:#cfd6e2}
+  .lrow input[type=range]{flex:1;-webkit-appearance:none;height:26px;background:transparent}
+  .lrow input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;
+    background:linear-gradient(90deg,#2b3a52,#4f8cff)}
+  .lrow input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;
+    background:#fff;margin-top:-8px;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+  #lightval{width:46px;text-align:right;font-variant-numeric:tabular-nums}
+  .bubble{position:fixed;z-index:60;pointer-events:none;max-width:230px;padding:8px 15px;
+    border-radius:16px;background:rgba(255,255,255,.97);color:#14171d;font-size:15px;font-weight:600;
+    line-height:1.3;text-align:center;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.5);
+    transform:translate(-50%,-50%) scale(.7);opacity:0;
+    transition:transform .2s cubic-bezier(.2,1.5,.45,1),opacity .2s ease-out}
+  .bubble::after{content:'';position:absolute;left:50%;bottom:-5px;width:11px;height:11px;
+    background:rgba(255,255,255,.97);transform:translateX(-50%) rotate(45deg);border-radius:2px}
+  .bubble.in{transform:translate(-50%,-50%) scale(1);opacity:1}
+  .bubble.out{transform:translate(-50%,-78%) scale(.92);opacity:0}
+  #meshpanel h4{margin:2px 0 8px;font-size:13px;font-weight:600;color:#cfd6e2}
+  .mrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 2px;
+    border-bottom:1px solid rgba(255,255,255,.06);font-size:12px;color:#c3cad6}
+  .mrow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mswitch{flex:0 0 auto;width:44px;height:24px;border-radius:12px;border:1px solid rgba(255,255,255,.2);
+    background:rgba(255,255,255,.08);position:relative;transition:background .15s}
+  .mswitch::after{content:'';position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;
+    background:#8b93a3;transition:transform .15s,background .15s}
+  .mswitch.on{background:#22c55e;border-color:#22c55e}
+  .mswitch.on::after{transform:translateX(20px);background:#fff}
+  #meshpanel .mhead{margin-bottom:2px;gap:6px}
+  .mhint{font-size:11px;line-height:1.55;color:#7d8698;margin:2px 0 8px}
+  .mrow .mname{flex:0 1 auto;max-width:42%;font-size:13px;color:#e6ebf3}
+  .mrow .mraw{flex:1 1 auto;min-width:0;font-size:10.5px;color:#5f6a7a;text-align:right;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .medit{flex:0 0 auto;width:26px;height:24px;line-height:1;padding:0;border-radius:7px;
+    border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);color:#9aa6b8;font-size:12px}
+  .mrow.off .mname{color:#8b93a3;text-decoration:line-through}
+  .mtag{display:inline-block;margin:0 0 0 4px;padding:0 5px;border-radius:5px;font-size:10px;
+    background:rgba(79,140,255,.16);color:#8fb6ff;vertical-align:1px}
+</style>
+</head>
+<body>
+<script>/* 全局小窗开关：IIFE 内的 var 是函数作用域，后面整段脚本读不到 */
+var MINI = /[?&]mini=1/.test(location.search);
+if (MINI) document.documentElement.classList.add("mini");</script>
+<script>
+window.__vrmBoot = false;
+(function () {
+  function box() {
+    var b = document.getElementById('errbox');
+    if (!b) {
+      b = document.createElement('div');
+      b.id = 'errbox';
+      b.style.cssText = 'position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 34px);'
+        + 'z-index:99;background:rgba(190,40,40,.94);color:#fff;font-size:12px;line-height:1.4;'
+        + 'padding:8px 10px;border-radius:8px;white-space:pre-wrap;word-break:break-all;display:none';
+      document.body.appendChild(b);
+    }
+    return b;
+  }
+  var DIAG = /[?&]diag=1/.test(location.search);
+  // 小窗模式：?mini=1 —— 只留模型，藏掉 HUD/聊天/状态条，限帧省电（酒馆手机壳里用）
+  var MINI = /[?&]mini=1/.test(location.search);
+  if (MINI) document.documentElement.classList.add('mini');
+  function report(q) { if (DIAG) { try { fetch('/__diag?' + q); } catch (e) {} } }
+  window.__diag = report;
+  window.__showErr = function (msg) {
+    report('ev=err&m=' + encodeURIComponent(String(msg).slice(0, 200)));
+    try {
+      var b = box();
+      b.style.display = 'block';
+      b.textContent = String(msg).slice(0, 400);
+    } catch (e) {}
+  };
+  window.addEventListener('error', function (e) {
+    window.__showErr('JS 错误：' + (e.message || (e.error && e.error.message) || e.type));
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason || {};
+    var extra = (r && r.url) ? (' · ' + r.url) : '';
+    var stack = (r && r.stack) ? (' · ' + String(r.stack).split('\n')[1] || '') : '';
+    window.__showErr('Promise 错误：' + ((r && r.message) || r) + extra + stack);
+    try { report('ev=rej&m=' + encodeURIComponent(String((r && r.message) || r).slice(0, 120)) + '&u=' + encodeURIComponent(String((r && r.url) || '').slice(0, 120))); } catch (x) {}
+  });
+  setTimeout(function () {
+    report('ev=tick&boot=' + (window.__vrmBoot ? 1 : 0));
+    if (!window.__vrmBoot) {
+      window.__showErr('脚本没启动：3D 依赖没能从 CDN 拉下来（网络被拦或很慢）。挂上代理后刷新，或者告诉我，我改成全本地。');
+    }
+  }, 12000);
+})();
+</script>
+<div id="stage"><canvas id="c"></canvas></div>
+<div id="status">准备就绪 · 点下面的「选择 VRM」导入模型</div>
+<div id="hint">拖入或选择一个 .vrm 文件<span>支持 VRM 0.x / 1.0。单指转动，双指捏合缩放。动作栏可切待机 / 挥手 / 点头 / 鞠躬 / 转一圈，也可以载入 .vrma 动作文件。</span></div>
+<div id="drop">松手导入</div>
+
+<div id="hud">
+  <div class="chips hide" id="outfits"></div>
+  <div class="row">
+    <button class="btn primary" id="pick">选择 VRM</button>
+    <button class="btn" id="menub">菜单</button>
+  </div>
+</div>
+
+<div id="chatdock" class="min">
+  <div id="chatlog"></div>
+  <div id="chatbar">
+    <button class="btn" id="chattoggle">聊天</button>
+    <input id="chatinput" placeholder="和她说点什么…" autocomplete="off">
+    <button class="btn" id="chatsend">发送</button>
+    <button class="btn" id="chatset">⚙</button>
+  </div>
+</div>
+
+<div id="cfgmodal">
+  <div id="cfgbox">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <b style="font-size:15px">聊天 / 语音设置</b>
+      <button class="btn" id="cfgclose">关闭</button>
+    </div>
+    <label>接口地址（OpenAI 兼容，末尾带 /v1）</label>
+    <input id="cfg_base" placeholder="https://xxx/v1">
+    <label>API Key</label>
+    <input id="cfg_key" type="password" placeholder="sk-...">
+    <div class="row2">
+      <div><label>模型</label><input id="cfg_model" list="cfg_models" placeholder="gemini-2.5-flash"><datalist id="cfg_models"></datalist></div>
+      <div style="flex:0 0 96px"><button class="btn" id="cfg_fetch" style="width:100%;margin-top:22px">拉取模型</button></div>
+    </div>
+    <label>人设 / 系统提示词</label>
+    <textarea id="cfg_sys"></textarea>
+    <div class="row2">
+      <div><label>温度</label><input id="cfg_temp" type="number" step="0.05" min="0" max="2"></div>
+      <div><label>最大字数</label><input id="cfg_max" type="number" step="50" min="50" max="4000"></div>
+    </div>
+    <label>语音（TTS）</label>
+    <select id="cfg_tts">
+      <option value="off">关闭</option>
+      <option value="local">本机 TTS 服务</option>
+      <option value="browser">浏览器自带</option>
+    </select>
+    <label>本机 TTS 地址</label>
+    <input id="cfg_ttsbase" placeholder="http://127.0.0.1:8777/v1">
+    <label>音色</label>
+    <input id="cfg_voice" placeholder="zh-CN-XiaoxiaoNeural">
+    <label>口型幅度 <span id="cfg_mouthval">1.0</span></label>
+    <input id="cfg_mouth" type="range" min="0" max="2" step="0.1" value="1">
+    <div style="display:flex;gap:8px;margin-top:14px">
+      <button class="btn" id="cfg_save" style="flex:1">保存</button>
+      <button class="btn" id="cfg_test" style="flex:1">试听一句</button>
+    </div>
+    <div id="cfg_msg" style="font-size:12px;color:#7c8794;margin-top:10px"></div>
+  </div>
+</div>
+
+<div id="menupanel">
+  <div class="mhead"><span>面板</span><button class="btn" id="menuclose">收起</button></div>
+  <h4>动作</h4>
+  <div class="chips" id="motions"></div>
+  <h4>表情</h4>
+  <div class="chips" id="moods"></div>
+  <div class="row" style="margin-top:6px">
+    <button class="btn on" id="motionIdle">摇尾待机 · 开</button>
+    <button class="btn" id="openTuner">调参台</button>
+  </div>
+  <h4>视角</h4>
+  <div class="row">
+    <button class="btn" id="v-full">全身</button>
+    <button class="btn" id="v-half">半身</button>
+    <button class="btn" id="v-face">面部</button>
+    <button class="btn" id="spin">自转</button>
+  </div>
+  <h4>工具</h4>
+  <div class="row">
+    <button class="btn" id="pickanim">载入动作</button>
+    <button class="btn" id="strokeb">抚摸</button>
+    <button class="btn" id="shot">截图</button>
+    <button class="btn" id="meshes">网格</button>
+  </div>
+  <h4>表情（模型自带）</h4>
+  <div id="exprMore" style="display:flex;flex-wrap:wrap;gap:5px;max-height:132px;overflow:auto"></div>
+  <h4>模型</h4>
+  <div id="modelChips" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+  <h4>舞蹈 / 配乐</h4>
+  <select id="musicSel" style="width:100%;margin:2px 0 6px;padding:8px;border-radius:8px;background:#1b1d23;color:#e8e8ea;border:1px solid #333;font-size:13px">
+    <option value="">配乐：无</option>
+    <option value="__local__">配乐：选择本地音频…</option>
+  </select>
+  <input type="file" id="musicPick" accept="audio/*" style="display:none">
+  <button class="btn" id="dancePlay" style="width:100%;margin:0 0 6px">▶ 播放选中的舞蹈 / 姿势</button>
+  <div class="lrow"><span style="font-size:12px;color:#9aa">音量</span>
+    <input type="range" id="musicVol" min="0" max="100" value="70">
+  </div>
+  <select id="danceSel" style="width:100%;margin:6px 0 2px;padding:8px;border-radius:8px;background:#1b1d23;color:#e8e8ea;border:1px solid #333;font-size:13px">
+    <option value="">选择舞蹈 / 姿势…</option>
+  </select>
+  <h4>背景</h4>
+  <div class="chips" id="bgchips"></div>
+  <div class="lrow"><span style="font-size:12px;color:#9aa">背景放大</span>
+    <input type="range" id="bgzoom" min="100" max="300" step="1" value="100">
+  </div>
+  <div class="lrow"><span style="font-size:12px;color:#9aa">地平线</span>
+    <input type="range" id="bgpan" min="-50" max="50" step="1" value="0">
+  </div>
+  <div class="lrow"><span style="font-size:12px;color:#9aa">角色大小</span>
+    <input type="range" id="mscale" min="60" max="200" step="1" value="85">
+  </div>
+  <div class="chips" style="margin:2px 0 6px">
+    <button class="chip" id="mminus">角色 −</button>
+    <button class="chip" id="mplus">角色 +</button>
+  </div>
+  <div class="lrow"><span style="font-size:12px;color:#9aa">天空</span>
+    <input type="range" id="lyrSky" min="150" max="900" step="10" value="450">
+  </div>
+  <div class="lrow"><span style="font-size:12px;color:#9aa">远景</span>
+    <input type="range" id="lyrFar" min="10" max="120" step="1" value="45">
+  </div>
+  <div class="lrow"><span style="font-size:12px;color:#9aa">远景高</span>
+    <input type="range" id="lyrFarH" min="20" max="200" step="5" value="55">
+  </div>
+  <div class="lrow"><span style="font-size:12px;color:#9aa">近景</span>
+    <input type="range" id="lyrNear" min="20" max="300" step="5" value="160">
+  </div>
+  <div class="lrow"><span style="font-size:12px;color:#9aa">小屋大小</span>
+    <input type="range" id="roomScale" min="60" max="180" step="1" value="115">
+  </div>
+  <div class="chips" style="margin:2px 0 6px">
+    <button class="chip" id="rminus">小屋 −</button>
+    <button class="chip" id="rplus">小屋 +</button>
+  </div>
+  <div class="lrow"><span style="font-size:12px;color:#9aa">朝向</span>
+    <input type="range" id="faceyaw" min="0" max="360" step="5" value="90">
+  </div>
+  <h4>亮度</h4>
+  <div class="lrow"><span id="lightval">75%</span>
+    <input type="range" id="lightrange" min="30" max="180" step="1" value="30">
+  </div>
+</div>
+<div id="meshpanel">
+  <div class="mhead"><span>部件显隐</span><button class="btn" id="meshwrite">写入人设</button><button class="btn" id="meshclose">收起</button></div>
+  <div class="mhint">名字已是中文，AI 会直接读它：说「脱掉上衣」或发标签 [换装:上衣=脱] 都行。点 ✎ 可以自己改名。</div>
+  <div id="meshlist"></div>
+</div>
+<input type="file" id="bgfile" accept="image/*" hidden>
+<input type="file" id="file" accept=".vrm,.VRM" multiple hidden>
+<input type="file" id="fileanim" accept=".vrma,.VRMA" hidden>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.186.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.0/examples/jsm/",
+    "@pixiv/three-vrm": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm@3.6.1/lib/three-vrm.module.min.js",
+    "@pixiv/three-vrm-animation": "https://cdn.jsdelivr.net/npm/@pixiv/three-vrm-animation@3.6.1/lib/three-vrm-animation.module.min.js"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+// ---------- 参数化待机动作（尾巴/耳朵）----------
+// 动态导入：模块缺失也不能把整个查看器拖垮，失败就退回旧的 updateExtras
+let MotionRig = null;
+import('./motion-spec.js').then((m) => {
+  MotionRig = m.MotionRig;
+  if (current) { try { installMotion(current); } catch (e) { console.error(e); } }
+}).catch((e) => { if (window.__diag) window.__diag('ev=motionload&fail=1'); console.warn('motion-spec 未加载', e); });
+
+let idleMotionOn = true;
+// 情绪 → 动作乘数（AI/表情切换时自动套用，零素材）
+const MOOD_MOTION = {
+  happy:     { tail: { amp: 1.2, hz: 1.3 } },
+  angry:     { tail: { amp: 1.5, hz: 2.2 }, earL: { amp: 1.7 }, earR: { amp: 1.7 } },
+  sad:       { tail: { amp: 0.45, hz: 0.5 } },
+  relaxed:   { tail: { amp: 0.7, hz: 0.6 } },
+  surprised: { tail: { amp: 1.8, hz: 2.6 }, earL: { amp: 2.0, hz: 1.2 }, earR: { amp: 2.0, hz: 1.2 } },
+};
+function motionSpec() {
+  return {
+    version: 1,
+    rigs: {},
+    groups: { idle: { enabled: true, movements: [
+      { kind: 'oscillate', label: '尾巴主摆', chain: 'tail', axis: 'z', ampDeg: 6, hz: 0.11, wave: 'sin', phaseStep: 0.09, falloff: 0.86 },
+      { kind: 'oscillate', label: '尾巴慢漂', chain: 'tail', axis: 'x', ampDeg: 2, hz: 0.03, wave: 'sin', phaseStep: 0.05, falloff: 0.9 },
+      { kind: 'noise', label: '尾巴噪声', chain: 'tail', axis: 'y', ampDeg: 1.5, noiseSpeed: 0.4, seed: 7, falloff: 0.9 },
+      { kind: 'oscillate', label: '耳根轻摆', chain: 'earL', axis: 'x', ampDeg: 4, hz: 0.4, wave: 'sin', falloff: 0.7 },
+      { kind: 'randomSelect', label: '耳朵抽动', target: 'earL', idleWeight: 5, intervalSec: [1.4, 3.8], attack: 0.1, release: 0.25, hold: 0.12,
+        options: [{ target: 'earL', axis: 'x', angleDeg: 26, weight: 1 }, { target: 'earR', axis: 'x', angleDeg: 26, weight: 1 }] },
+    ] } },
+    modulate: {},
+  };
+}
+function installMotion(vrm) {
+  if (!MotionRig || !vrm || !vrm.humanoid) return;
+  const t = vrm._mr ? vrm._mr.time : 0;
+  if (vrm._mr) { try { vrm._mr.reset(); } catch (e) {} }
+  vrm.humanoid.resetNormalizedPose();
+  vrm.scene.updateMatrixWorld(true);
+  const mr = new MotionRig(vrm, motionSpec(), { seed: 20251212 });
+  mr.time = t;
+  mr.setGroup('idle', idleMotionOn);
+  vrm._mr = mr;
+  if (window.__diag) {
+    const i = mr.info;
+    window.__diag('ev=motion&tail=' + (i.chains.tail || []).length + '&earL=' + (i.chains.earL || []).length
+      + '&earR=' + (i.chains.earR || []).length + '&mv=' + i.movements + '&spring=' + mr.springSet.size
+      + '&miss=' + encodeURIComponent(i.missing.join('|')));
+  }
+  console.log('[motion] 待机动作已接管', mr.info.rigId, '尾', mr.info.chains.tail.length, '耳', mr.info.chains.earL.length + '/' + mr.info.chains.earR.length);
+}
+function applyMoodMotion(name, on) {
+  const mr = current && current._mr;
+  if (!mr) return;
+  mr.setModulate(on === false ? {} : (MOOD_MOTION[name] || {}));
+}
+
+const $ = (id) => document.getElementById(id);
+const statusEl = $('status');
+
+function showError(msg) { if (window.__showErr) window.__showErr(msg); else console.error(msg); }
+
+const MOODS = ['happy', 'angry', 'sad', 'relaxed', 'surprised'];
+const MOOD_LABEL = { happy: '开心', angry: '生气', sad: '难过', relaxed: '放松', surprised: '惊讶' };
+
+
+// 画布像素预算：舞台全屏时 min(dpr,2) 会得到 2000×4400 的缓冲区，手机直接爆显存。
+// 按像素总数封顶，低内存设备再压一档。
+const PX_BUDGET = (navigator.deviceMemory && navigator.deviceMemory <= 4) ? 1.3e6 : 2.2e6;
+function pickPR(w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  const area = Math.max(1, (w | 0) * (h | 0));
+  let pr = Math.min(dpr, 2);
+  while (pr > 1.01 && area * pr * pr > PX_BUDGET) pr = Math.round((pr - 0.25) * 100) / 100;
+  return Math.max(1, pr);
+}
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, preserveDrawingBuffer: true, alpha: true });
+} catch (e) {
+  statusEl.innerHTML = '<b>这个浏览器没有可用的 WebGL</b>，换 Chrome / Edge 再试。';
+  throw e;
+}
+
+const _cv = renderer.domElement;
+_cv.addEventListener('webglcontextlost', (ev) => {
+  try { ev.preventDefault(); } catch (e) {}
+  window.__vrmCtxLost = true;
+  try { statusEl.style.display = 'block'; statusEl.textContent = '显存不足，渲染已暂停（退出舞台后恢复）'; } catch (e) {}
+  try { parent.postMessage({ vrmt: 'ctxlost' }, '*'); } catch (e) {}
+}, false);
+
+window.__vrmBoot = true;
+if (window.__diag) window.__diag('ev=boot');
+renderer.setPixelRatio(MINI ? 1 : pickPR(window.innerWidth, window.innerHeight));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x000000, 0);
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.05, 3000);
+camera.position.set(0, 1.1, 3.4);
+
+const LIGHT_BASE = { key: Math.PI * 1.15, rim: Math.PI * 0.45, hemi: Math.PI * 0.5 };
+let lightScale = ($('lightrange') ? +$('lightrange').value : 75) / 100;
+const key = new THREE.DirectionalLight(0xffffff, LIGHT_BASE.key * lightScale);
+key.position.set(1, 1.2, 1.4).normalize();
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x8fa6ff, LIGHT_BASE.rim * lightScale);
+rim.position.set(-1.2, 0.7, -1.6).normalize();
+scene.add(rim);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x4a4f60, LIGHT_BASE.hemi * lightScale);
+scene.add(hemi);
+function applyLight() {
+  key.intensity = LIGHT_BASE.key * lightScale;
+  rim.intensity = LIGHT_BASE.rim * lightScale;
+  hemi.intensity = LIGHT_BASE.hemi * lightScale;
+}
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 0.2;
+controls.maxDistance = 12;
+controls.target.set(0, 0.9, 0);
+
+const lookTarget = new THREE.Object3D();
+lookTarget.position.set(0, 1.2, 3);
+scene.add(lookTarget);
+
+const loader = new GLTFLoader();
+loader.register((parser) => new VRMLoaderPlugin(parser));
+
+let current = null;
+let metrics = { h: 1.6 };
+let faceYaw = MINI ? 0 : Math.PI / 2;   // 角色朝向偏移（弧度）；小窗里面朝镜头
+let _stageYaw = Math.PI / 2;                // 舞台朝向：她左手 90° = 正对房间开口
+let camAnim = null;
+let idleT = 0;
+let blinkTimer = 1.2 + Math.random() * 2;
+let blinkT = -1;
+let motion = 'idle';
+let motionT = 0;
+const chipEls = {};
+const motionEls = {};
+const poseCur = new Map();     // node -> 当前插值中的四元数
+
+function setStatus(html) { statusEl.innerHTML = html; }
+function say(msg) {
+  const old = statusEl.innerHTML;
+  setStatus(msg);
+  setTimeout(() => { if (statusEl.innerHTML === msg) setStatus(old); }, 2600);
+}
+
+// ---------- 姿态工具 ----------
+// three-vrm 的归一化骨骼：节点旋转是「模型世界坐标系下的旋转」，静止时为单位四元数，
+// 子骨相对位置就是该骨骼在模型坐标系里的静止朝向。据此可以把骨头对准任意世界方向。
+const AX_Y = new THREE.Vector3(0, 1, 0);
+const AX_Z = new THREE.Vector3(0, 0, 1);
+const AX_X = new THREE.Vector3(1, 0, 0);
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _q3 = new THREE.Quaternion();
+const _e = new THREE.Euler();
+
+function aim(restDir, targetDir) {
+  const a = restDir.clone();
+  if (a.lengthSq() < 1e-10) return new THREE.Quaternion();
+  return new THREE.Quaternion().setFromUnitVectors(a.normalize(), targetDir.clone().normalize());
+}
+
+// 建立 A 字站姿 + 挥手姿势，坐标系全部从模型自身骨骼推出来，
+// 所以 VRM 0.x（朝 -Z、左手在 -X）和 1.0（朝 +Z、左手在 +X）都适用
+function buildPoses(vrm) {
+  const hum = vrm.humanoid;
+  if (!hum) return null;
+  const n = (name) => hum.getNormalizedBoneNode(name);
+  const LU = n('leftUpperArm'), LF = n('leftLowerArm'), LH = n('leftHand');
+  const RU = n('rightUpperArm'), RF = n('rightLowerArm'), RH = n('rightHand');
+  if (!LU || !RU || !LF || !RF || !LH || !RH) return null;
+
+  const up = AX_Y.clone();
+  const dLU = LF.position.clone();
+  const dRU = RF.position.clone();
+  const dLF = LH.position.clone();
+  const dRF = RH.position.clone();
+  if (dLU.lengthSq() < 1e-8 || dRU.lengthSq() < 1e-8) return null;
+
+  const outwardL = dLU.clone();
+  outwardL.y = 0;
+  if (outwardL.lengthSq() < 1e-6) outwardL.set(1, 0, 0); else outwardL.normalize();
+  const outwardR = outwardL.clone().negate();
+  const fwd = outwardL.clone().cross(up).normalize();   // 角色正前方
+  const down = up.clone().multiplyScalar(-1);
+
+  // A 字站姿：上臂下垂、外张 17°，前臂再向前 9°
+  const qLU = aim(dLU, outwardL.clone().multiplyScalar(0.30).add(down).normalize());
+  const qRU = aim(dRU, outwardR.clone().multiplyScalar(0.30).add(down).normalize());
+  const foreL = outwardL.clone().multiplyScalar(0.13).add(down).add(fwd.clone().multiplyScalar(0.16)).normalize();
+  const foreR = outwardR.clone().multiplyScalar(0.13).add(down).add(fwd.clone().multiplyScalar(0.16)).normalize();
+  const qLF = aim(dLF.clone().applyQuaternion(qLU), foreL);
+  const qRF = aim(dRF.clone().applyQuaternion(qRU), foreR);
+
+  const idle = new Map([[LU, qLU], [RU, qRU], [LF, qLF], [RF, qRF]]);
+
+  // 挥手：右上臂抬起 37°，前臂竖起
+  const qRUw = aim(dRU, outwardR.clone().multiplyScalar(0.92).add(up.clone().multiplyScalar(0.38)).normalize());
+  const qRFw = aim(dRF.clone().applyQuaternion(qRUw),
+    outwardL.clone().multiplyScalar(0.30).add(up.clone().multiplyScalar(0.95)).normalize());
+  const wave = new Map([[LU, qLU], [RU, qRUw], [LF, qLF], [RF, qRFw]]);
+
+  // 摆动轴换算到上臂局部空间，这样绕它转就是在世界前后轴上摆手
+  const swingAxis = fwd.clone().applyQuaternion(qRUw.clone().invert()).normalize();
+
+  return { idle, wave, swingAxis, basis: { up, fwd, bow: outwardL } };
+}
+
+// ---------- 载入 ----------
+function loadModel(url, label) {
+  setStatus('加载中…');
+  loader.load(url, (gltf) => {
+   try {
+    const vrm = gltf.userData.vrm;
+    if (!vrm) { setStatus('<b>这不是 VRM 文件</b>，或者文件已损坏'); return; }
+
+    if (current) {
+      scene.remove(current.scene);
+      try { VRMUtils.deepDispose(current.scene); } catch (e) {}
+      current = null;
+    }
+    poseCur.clear();
+
+    try { VRMUtils.removeUnnecessaryVertices(gltf.scene); } catch (e) {}
+    try { VRMUtils.combineSkeletons(gltf.scene); } catch (e) {}
+    try { VRMUtils.combineMorphs(vrm); } catch (e) {}
+    try { VRMUtils.rotateVRM0(vrm); } catch (e) {}
+
+    vrm.scene.traverse((o) => { o.frustumCulled = false; });
+    scene.add(vrm.scene);
+    current = vrm;
+    vrm._label = label || 'model';
+    try { collectWagBones(vrm); } catch (e) { if (window.__diag) window.__diag('ev=vextrerr&m=' + encodeURIComponent(e.message)); }
+
+    vrm.scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(vrm.scene);
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    vrm.scene.position.x -= center.x;
+    vrm.scene.position.z -= center.z;
+    vrm.scene.position.y -= box.min.y;
+    metrics.h = Math.max(size.y, 0.5);
+    vrm.baseRotY = vrm.scene.rotation.y;
+    vrm.scene.rotation.y = vrm.baseRotY + faceYaw;
+    try { installMotion(vrm); } catch (e) { console.error('动作层安装失败', e); }
+    try { vrm.poses = buildPoses(vrm); } catch (e) { console.error(e); vrm.poses = null; showError('姿态构建失败：' + (e.message || e)); }
+    vrm.playAnimation = false;
+    vrm.mixer = null;
+
+    if (vrm.lookAt) vrm.lookAt.target = lookTarget;
+    key.position.copy(new THREE.Vector3(1, 1.2, 1.4).normalize().multiplyScalar(metrics.h * 2));
+    rim.position.copy(new THREE.Vector3(-1.2, 0.7, -1.6).normalize().multiplyScalar(metrics.h * 2));
+
+    motion = 'idle'; motionT = 0; syncMotionChips();
+    goView(MINI ? 'half' : 'full', true);
+    try { idleRotPause(8000); idleRotSchedule(14000); } catch (e) {}
+    try { applyModelScale(); } catch (e) {}
+    try { if (ROOM && ROOM.on && userRoomGltf) buildRoom(); } catch (e) {}
+    buildChips(vrm);
+    try { buildExprPanel(vrm); } catch (e) {}
+    setTimeout(autoSay, 300);
+    buildMeshPanel(vrm);
+    $('meshpanel').classList.remove('show');
+    $('meshes').classList.remove('on');
+    // 深链测试口：?meshcmd=上衣=脱、裙子=脱    ?act=转圈（AI 触发，只播一次）
+    const qs = new URLSearchParams(location.search);
+    const mc = qs.get('meshcmd');
+    if (mc) setTimeout(() => { MESH.quiet = 1; try { applyMeshCommand('[换装:' + decodeURIComponent(mc) + ']'); } catch (e) {} }, 200);
+    const ac = qs.get('act');
+    if (ac) setTimeout(() => { try { runAction(decodeURIComponent(ac), { once: true }); } catch (e) {} }, 1200);
+    layout();
+
+    const meta = vrm.meta || {};
+    const ver = meta.metaVersion ? 'VRM ' + meta.metaVersion : 'VRM';
+    $('hint').classList.add('hide');
+    if (window.__diag) setTimeout(() => {
+      try {
+        scene.updateMatrixWorld(true);
+        const g = (nm) => { const b = vrm.humanoid.getNormalizedBoneNode(nm); const v = new THREE.Vector3(); if (b) b.getWorldPosition(v); return v; };
+        const lh = g('leftHand'), rh = g('rightHand'), hd = g('head'), hip = g('hips');
+        const box2 = new THREE.Box3().setFromObject(vrm.scene);
+        const f = 'ev=loaded&h=' + metrics.h.toFixed(3)
+          + '&lh=' + [lh.x, lh.y, lh.z].map((n) => n.toFixed(2)).join(',')
+          + '&rh=' + [rh.x, rh.y, rh.z].map((n) => n.toFixed(2)).join(',')
+          + '&hd=' + [hd.x, hd.y, hd.z].map((n) => n.toFixed(2)).join(',')
+          + '&hip=' + [hip.x, hip.y, hip.z].map((n) => n.toFixed(2)).join(',')
+          + '&pose=' + (vrm.poses ? 1 : 0)
+          + '&miny=' + box2.min.y.toFixed(2) + '&maxy=' + box2.max.y.toFixed(2)
+          + '&lu=' + (() => { const q = vrm.humanoid.getNormalizedBoneNode('leftUpperArm'); return q ? [q.quaternion.x, q.quaternion.y, q.quaternion.z, q.quaternion.w].map((n) => n.toFixed(3)).join(',') : 'none'; })()
+          + '&lfpos=' + (() => { const b = vrm.humanoid.getNormalizedBoneNode('leftLowerArm'); return b ? [b.position.x, b.position.y, b.position.z].map((n) => n.toFixed(3)).join(',') : 'none'; })()
+          + '&pc=' + poseCur.size + '&auto=' + vrm.humanoid.autoUpdateHumanBones
+          + '&fr=' + (window.__frames || 0);
+        window.__diag(f);
+      } catch (e) { window.__diag('ev=diagerr&m=' + encodeURIComponent(e.message || e)); }
+    }, 1500);
+    setStatus('<b>' + (meta.title || label || '未命名') + '</b> · ' + ver +
+      (vrm.poses ? '' : ' · <span style="color:#e8b34b">没找到手臂骨骼，动作不可用</span>'));
+   } catch (e) {
+     console.error(e);
+     showError('载入出错：' + (e && (e.message || e)));
+     setStatus('<b>载入出错</b>：' + (e && (e.message || e)));
+   }
+  },
+  (ev) => {
+    if (ev && ev.total) setStatus('加载中 ' + Math.round(ev.loaded / ev.total * 100) + '%');
+    else if (ev && ev.loaded) setStatus('加载中 ' + (ev.loaded / 1048576).toFixed(1) + ' MB');
+  },
+  (err) => {
+    console.error(err);
+    setStatus('<b>加载失败</b>：' + ((err && (err.message || err.type)) || '未知错误'));
+  });
+}
+
+// ---------- 相机 ----------
+function goView(kind, instant) {
+  // 屋里时统一交给 goRoomView，避免按老公式退到墙外
+  if (kind === 'full' && ROOM && ROOM.on) {
+    ['full', 'half', 'face'].forEach((k) => $('v-' + k).classList.toggle('on', k === 'full'));
+    try { goRoomView(); } catch (e) {}
+    return;
+  }
+  const ms = $('mscale') ? Math.max(0.5, (+$('mscale').value) / 100) : 1;
+  const h = metrics.h * ms;
+  let tgtY, dist;
+  if (kind === 'half') { tgtY = h * 0.70; dist = h * 1.05; }
+  else if (kind === 'face') { tgtY = h * 0.91; dist = h * 0.38; }
+  else { tgtY = h * 0.50; dist = h * (ROOM && ROOM.on ? 3.4 : 2.4); }
+
+  const toTgt = new THREE.Vector3(0, tgtY, 0);
+  const toPos = new THREE.Vector3(0, tgtY + h * 0.04, dist);
+  controls.minDistance = h * 0.12;
+  controls.maxDistance = h * 6.5;
+  ['full', 'half', 'face'].forEach((k) => $('v-' + k).classList.toggle('on', k === kind));
+
+  if (instant) {
+    camera.position.copy(toPos);
+    controls.target.copy(toTgt);
+    controls.update();
+    camAnim = null;
+    return;
+  }
+  camAnim = { t: 0, fromPos: camera.position.clone(), toPos, fromTgt: controls.target.clone(), toTgt };
+}
+
+// ---------- 动作 ----------
+const MOTIONS = [
+  { id: 'idle', label: '待机' },
+  { id: 'wave', label: '挥手' },
+  { id: 'nod', label: '点头' },
+  { id: 'bow', label: '鞠躬' },
+  { id: 'turn', label: '转一圈' },
+  { id: 'idlerot', label: '空闲小动作' },
+  { id: 'stopanim', label: '停止外部动作' },
+  { id: 'bvh_ballet', label: '芭蕾旋转(BVH)' },
+  { id: 'bvh_walk', label: '走路(BVH)' },
+  { id: 'bvh_walk2', label: '走路2(BVH)' },
+  { id: 'vrma_01', label: 'VRMA·全身展示' },
+  { id: 'vrma_02', label: 'VRMA·打招呼' },
+  { id: 'vrma_03', label: 'VRMA·比V' },
+  { id: 'vrma_04', label: 'VRMA·开枪' },
+  { id: 'vrma_05', label: 'VRMA·转圈' },
+  { id: 'vrma_06', label: 'VRMA·摆拍' },
+  { id: 'vrma_07', label: 'VRMA·伸展' },
+];
+const VRMA_FILES = { vrma_01: 'VRMA_01', vrma_02: 'VRMA_02', vrma_03: 'VRMA_03', vrma_04: 'VRMA_04',
+  vrma_05: 'VRMA_05', vrma_06: 'VRMA_06', vrma_07: 'VRMA_07' };
+const AUD = { el: new Audio(), url: null, name: '' };
+AUD.el.loop = true;
+function musicStop() { try { AUD.el.pause(); AUD.el.currentTime = 0; } catch (e) {} }
+function musicPlay(restart) {
+  if (!AUD.url) return;
+  AUD.el.src = AUD.url;
+  AUD.el.volume = (parseInt(($('musicVol') || {}).value || '70', 10)) / 100;
+  if (restart) AUD.el.currentTime = 0;
+  AUD.el.play().catch(() => {});
+}
+const STD_EXPR = new Set(['happy', 'angry', 'sad', 'relaxed', 'surprised', 'aa', 'ih', 'ou', 'ee', 'oh', 'blink', 'blinkLeft', 'blinkRight', 'lookUp', 'lookDown', 'lookLeft', 'lookRight', 'neutral']);
+function buildExprPanel(vrm) {
+  const box = $('exprMore'); if (!box) return;
+  box.innerHTML = '';
+  const map = (vrm.expressionManager && vrm.expressionManager.expressionMap) || {};
+  const names = Object.keys(map);
+  if (!names.length) { box.innerHTML = '<span style="font-size:12px;color:#667">这个模型没有自定义表情</span>'; return; }
+  const std = names.filter((n) => STD_EXPR.has(n));
+  const cus = names.filter((n) => !STD_EXPR.has(n));
+  const addChip = (n) => {
+    const b = document.createElement('button');
+    b.className = 'chip act';
+    b.textContent = n;
+    b.style.fontSize = '11px';
+    b.addEventListener('click', () => {
+      for (const e of Object.keys(map)) map[e].weight = 0;
+      if (map[n] && map[n].weight === 0) map[n].weight = 1;
+      if (window.__diag) window.__diag('ev=vexpr&n=' + encodeURIComponent(n));
+    });
+    box.appendChild(b);
+  };
+  if (cus.length) cus.forEach(addChip); else std.forEach(addChip);
+}
+
+async function initModelList() {
+  const box = $('modelChips'); if (!box) return;
+  const cur = new URLSearchParams(location.search).get('vrm') || '';
+  try {
+    const list = await (await fetch('vrm/models.json?t=' + Date.now())).json();
+    for (const m of list) {
+      const b = document.createElement('button');
+      b.className = 'chip act';
+      b.textContent = m.name;
+      if (cur.endsWith(m.file)) b.classList.add('on');
+      b.dataset.file = m.file;
+      b.addEventListener('click', () => {
+        for (const x of box.children) x.classList.toggle('on', x === b);
+        setStatus('加载中… ' + m.name);
+        loadModel('vrm/' + m.file, m.name);
+        if (window.__diag) window.__diag('ev=vmodel&f=' + encodeURIComponent(m.file));
+      });
+      box.appendChild(b);
+    }
+  } catch (e) { if (window.__diag) window.__diag('ev=vmodelerr&m=' + encodeURIComponent(e.message)); }
+}
+
+async function initMusicList() {
+  const sel = $('musicSel'); if (!sel) return;
+  $('musicVol') && $('musicVol').addEventListener('input', () => { AUD.el.volume = parseInt($('musicVol').value, 10) / 100; });
+  let touched = false;
+  sel.addEventListener('pointerdown', () => { touched = true; });
+  sel.addEventListener('change', async () => {
+    if (!touched) return;
+    if (sel.value === '__local__') { $('musicPick').click(); return; }
+    if (!sel.value) { AUD.url = null; AUD.name = ''; musicStop(); return; }
+    AUD.url = 'vrm/music/' + sel.value;
+    musicPlay(true);
+  });
+  $('musicPick').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    if (AUD.url && AUD.url.startsWith('blob:')) URL.revokeObjectURL(AUD.url);
+    AUD.url = URL.createObjectURL(f);
+    AUD.name = f.name;
+    sel.insertAdjacentHTML('beforeend', '<option value="__picked__">配乐：' + f.name + '</option>');
+    sel.value = '__picked__';
+    musicPlay(true);
+  });
+  try {
+    const list = await (await fetch('vrm/music/music.json?t=' + Date.now())).json();
+    for (const m of list) {
+      const o = document.createElement('option');
+      o.value = m.file; o.textContent = '配乐：' + m.name;
+      sel.appendChild(o);
+    }
+  } catch (e) {}
+}
+
+async function initDanceList() {
+  const sel = $('danceSel');
+  if (!sel) return;
+  try {
+    const list = await (await fetch('vrm/dance/dances.json?t=' + Date.now())).json();
+    sel.innerHTML = '<option value="">选择舞蹈 / 姿势…</option>';
+    const dances = list.filter((d) => !d.pose);
+    const poses = list.filter((d) => d.pose);
+    const g1 = document.createElement('optgroup'); g1.label = '舞蹈';
+    const g2 = document.createElement('optgroup'); g2.label = '姿势（定格）';
+    for (const d of dances) {
+      const o = document.createElement('option');
+      o.value = d.id; o.textContent = d.cn + '（' + d.jp + '） ' + d.dur.toFixed(1) + 's';
+      g1.appendChild(o);
+    }
+    for (const d of poses) {
+      const o = document.createElement('option');
+      o.value = d.id; o.textContent = d.cn + '（' + d.jp + '）';
+      g2.appendChild(o);
+    }
+    sel.appendChild(g1); sel.appendChild(g2);
+    // 选中即播；用「刚点过这个下拉」作为闸门，挡住浏览器恢复表单状态时的假 change
+    let selDownAt = 0;
+    sel.addEventListener('pointerdown', () => { selDownAt = Date.now(); });
+    const fireDance = () => {
+      if (!sel.value) { say('先在下拉里选一个舞蹈'); return; }
+      if (window.__diag) window.__diag('ev=vdanceplay&id=' + encodeURIComponent(sel.value));
+      stopBVH();
+      playVRMAUrl('vrm/dance/' + sel.value + '.vrma').catch((e) => {
+        say('舞蹈载入失败：' + e.message);
+        if (window.__diag) window.__diag('ev=vdancefail&id=' + encodeURIComponent(sel.value) + '&m=' + encodeURIComponent(e.message));
+      });
+      musicPlay(true);
+    };
+    const LOADED_AT = Date.now();
+    sel.addEventListener('change', () => {
+      // 只挡浏览器恢复表单状态那一下（页面刚加载 1.5 秒内），原生选择器可能开很久才回 change
+      if (Date.now() - LOADED_AT < 1500) return;
+      fireDance();
+    });
+    const playBtn = $('dancePlay');
+    playBtn && playBtn.addEventListener('click', fireDance);
+  } catch (e) { if (window.__diag) window.__diag('ev=vdanceerr&m=' + encodeURIComponent(e.message)); }
+}
+
+async function playVRMAUrl(u, opts) {
+  const r = await fetch(u);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const blob = await r.blob();
+  await loadVRMA(new File([blob], u.split('/').pop(), { type: 'application/octet-stream' }), opts);
+}
+
+function buildMotionChips() {
+  const box = $('motions');
+  box.innerHTML = '';
+  MOTIONS.forEach((m) => {
+    const b = document.createElement('button');
+    b.className = 'chip act';
+    b.textContent = m.label;
+    b.addEventListener('click', () => {
+      if (m.id === 'idlerot') {
+        IDLE_ROT.on = !IDLE_ROT.on;
+        if (IDLE_ROT.on) { idleRotSchedule(6000); say('空闲小动作：开（约 10~16 秒一次）'); }
+        else { idleRotClear(); say('空闲小动作：关'); }
+        b.classList.toggle('on', IDLE_ROT.on);
+        return;
+      }
+      if (m.id === 'stopanim') { stopVRMA(); stopBVH(); musicStop(); return; }
+      if (m.id === 'bvh_ballet') { loadBVH('kipfel/pirouette.json'); return; }
+      const BVH_FILES = { bvh_walk: 'kipfel/walk.json', bvh_walk2: 'kipfel/walk2.json' };
+      if (BVH_FILES[m.id]) { loadBVH(BVH_FILES[m.id]); return; }
+      if (VRMA_FILES[m.id]) {
+        stopBVH();
+        playVRMAUrl('vrm/' + VRMA_FILES[m.id] + '.vrma').catch((e) => {
+          say('VRMA 载入失败：' + e.message);
+          if (window.__diag) window.__diag('ev=vvrmafail&id=' + m.id + '&m=' + encodeURIComponent(e.message));
+        });
+        return;
+      }
+      setMotion(m.id);
+    });
+    if (m.id === 'idlerot') b.classList.toggle('on', IDLE_ROT.on);
+    motionEls[m.id] = b;
+    box.appendChild(b);
+  });
+  syncMotionChips();
+}
+function syncMotionChips() {
+  Object.keys(motionEls).forEach((k) => motionEls[k].classList.toggle('on', k === motion));
+}
+function setMotion(name) {
+  motion = name;
+  motionT = 0;
+  syncMotionChips();
+  if (current && current.mixer) stopVRMA(true);
+  // 切到待机 / 其他预设动作时，必须把 BVH 关掉并把骨骼归位，否则它每帧继续覆盖
+  if (typeof bvh !== 'undefined' && bvh.on) {
+    bvh.on = false;
+    if (current && bvh.list) {
+      for (const { dst } of bvh.list) {
+        const n = current.humanoid.getNormalizedBoneNode(dst);
+        if (n) n.quaternion.identity();
+      }
+    }
+    if (current && current._baseY !== undefined) current.scene.position.y = current._baseY;
+  }
+}
+
+function applyArms(map, dt) {
+  const k = Math.min(1, dt * 9);
+  for (const [node, target] of map) {
+    let cur = poseCur.get(node);
+    if (!cur) { cur = target.clone(); poseCur.set(node, cur); }
+    else cur.slerp(target, k);
+    node.quaternion.copy(cur);
+  }
+}
+
+// ---------- BVH 动作（世界增量 → VRM 归一化骨骼，静止即单位四元数） ----------
+const BVH_MAP = {
+  hip: 'hips', abdomen: 'spine', chest: 'chest', neck: 'neck', head: 'head',
+  lCollar: 'leftShoulder', rCollar: 'rightShoulder',
+  lShldr: 'leftUpperArm', rShldr: 'rightUpperArm',
+  lForeArm: 'leftLowerArm', rForeArm: 'rightLowerArm',
+  lHand: 'leftHand', rHand: 'rightHand',
+  lThigh: 'leftUpperLeg', rThigh: 'rightUpperLeg',
+  lShin: 'leftLowerLeg', rShin: 'rightLowerLeg',
+  lFoot: 'leftFoot', rFoot: 'rightFoot'
+};
+const bvh = { on: false, data: null, t: 0, k: 1, list: [], name: '', rest: {}, depth: {}, smooth: new Map(), loop: false };
+let bvhLoading = false;
+async function loadBVH(url) {
+  if (bvhLoading) return;
+  bvhLoading = true;
+  try {
+    const d = await (await fetch(url)).json();
+    bvh.on = false;
+    bvh.data = d; bvh.t = 0; bvh.name = d.name || url;
+    bvh.list = Object.entries(BVH_MAP)
+      .filter(([src]) => d.bones && d.bones[src])
+      .map(([src, dst]) => ({ src, dst }));
+    // 比例：BVH 里胯初始高度（cm）→ 本模型胯高（米）
+    let hipY = 0.9;
+    if (current) {
+      const b = current.humanoid && current.humanoid.getNormalizedBoneNode('hips');
+      if (b) { const v = new THREE.Vector3(); b.getWorldPosition(v); hipY = v.y; }
+    }
+    bvh.k = hipY / ((d.rootPos[0][1] || 85) / 100);
+    bvh.scale = hipY / (d.rootPos[0][1] || 90);   // 源单位 → 米
+    bvh.gain = 1.0;                                // 位移增益（1 = 原速）
+    // 记录每根归一化骨骼的静止世界朝向 + 层级深度（关键：源 BVH 的静止朝向和 VRM 的 T-pose 不一样）
+    bvh.rest = {}; bvh.depth = {};
+    for (const { dst } of bvh.list) {
+      const node = current.humanoid.getNormalizedBoneNode(dst);
+      if (!node) continue;
+      bvh.rest[dst] = node.getWorldQuaternion(new THREE.Quaternion());
+      let d0 = 0, pp = node.parent;
+      while (pp) { d0++; pp = pp.parent; }
+      bvh.depth[dst] = d0;
+    }
+    bvh.list.sort((a, b) => (bvh.depth[a.dst] || 0) - (bvh.depth[b.dst] || 0));
+    bvh.list.reverse();
+    vrm._baseX = vrm.scene.position.x;
+    vrm._baseZ = vrm.scene.position.z;
+    setMotion('idle');       // 先关掉程序化待机摆臂（setMotion 会顺手停掉旧的 bvh）
+    bvh.on = true;           // 再打开，顺序反了会刚开就被 setMotion 关掉
+    if (window.__diag) window.__diag('ev=vbvh&name=' + encodeURIComponent(bvh.name) + '&bones=' + bvh.list.length + '&k=' + bvh.k.toFixed(3));
+  } catch (e) {
+    if (window.__diag) window.__diag('ev=vbvherr&m=' + encodeURIComponent(e.message));
+  } finally { bvhLoading = false; }
+}
+function stopBVH() {
+  bvh.on = false;
+  if (current && current._baseX !== undefined) {
+    current.scene.position.x = current._baseX;
+    current.scene.position.z = current._baseZ;
+  }
+}
+
+const _bq = new THREE.Quaternion(), _bq2 = new THREE.Quaternion();
+function bvhSample(tr, t, out) {
+  const T = tr.t, Q = tr.q, n = T.length;
+  if (t <= T[0]) return out.set(Q[0], Q[1], Q[2], Q[3]);
+  if (t >= T[n - 1]) { const i = (n - 1) * 4; return out.set(Q[i], Q[i + 1], Q[i + 2], Q[i + 3]); }
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] <= t) lo = m; else hi = m; }
+  const i = lo * 4, j = hi * 4;
+  _bq.set(Q[i], Q[i + 1], Q[i + 2], Q[i + 3]);
+  _bq2.set(Q[j], Q[j + 1], Q[j + 2], Q[j + 3]);
+  const k = (t - T[lo]) / ((T[hi] - T[lo]) || 1);
+  return out.copy(_bq).slerp(_bq2, k);
+}
+function applyBVH(dt) {
+  const vrm = current;
+  if (!bvh.on || !bvh.data || !vrm) return;
+  const dur = bvh.data.duration || 1;
+  const freeze = bvh.freeze;
+  if (freeze !== undefined && freeze !== null) {
+    bvh.t = freeze;                 // 定格模式：只用来核对某一帧姿势
+  } else {
+  bvh.t += dt;
+  if (bvh.t >= dur) {
+    // 这段动作不是循环的（首尾都回到站姿），跳完就回待机，别硬循环
+    bvh.t = 0;
+    if (vrm._baseX !== undefined) { vrm.scene.position.x = vrm._baseX; vrm.scene.position.z = vrm._baseZ; }
+    setMotion('idle');
+    return;
+  }
+  }
+  for (const { src, dst } of bvh.list) {
+    const node = vrm.humanoid.getNormalizedBoneNode(dst);
+    const tr = bvh.data.bones[src];
+    const restW = bvh.rest[dst];
+    if (!node || !tr || !restW) continue;
+    bvhSample(tr, bvh.t, _bq2);
+    // 轻度低通：杀掉单帧尖峰（30fps 动捕里的抖动），代价是几十毫秒延迟
+    const prevS = bvh.smooth.get(dst);
+    if (prevS) { _bq2.copy(prevS).slerp(_bq2, 0.45); }
+    if (!prevS) bvh.smooth.set(dst, _bq2.clone()); else prevS.copy(_bq2);
+    // 目标世界朝向 = 增量 · 本骨骼静止朝向
+    _bq.copy(_bq2).multiply(restW);
+    if (node.parent) {
+      const pw = node.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+      node.quaternion.copy(pw.multiply(_bq));
+    } else node.quaternion.copy(_bq);
+    node.updateWorldMatrix(true, false);
+  }
+  // 根位移：水平真的走动 + 垂直起伏
+  const rp = bvh.data.rootPos;
+  const f = Math.min(rp.length - 1, Math.max(0, Math.round(bvh.t * (bvh.data.fps || 30))));
+  const sc = bvh.scale || 0.01;
+  const dxRaw = (rp[f][0] - rp[0][0]) * sc;
+  const dyRaw = (rp[f][1] - rp[0][1]) * sc;
+  const dzRaw = (rp[f][2] - rp[0][2]) * sc;
+  const yaw = (vrm.baseRotY || 0) + faceYaw;
+  const c = Math.cos(yaw), sn = Math.sin(yaw);
+  let ox = (dxRaw * c + dzRaw * sn) * (bvh.gain || 1);
+  let oz = (-dxRaw * sn + dzRaw * c) * (bvh.gain || 1);
+  // 房间里限制活动范围，别穿墙
+  if (ROOM && ROOM.on && ROOM.group) {
+    try {
+      const box = new THREE.Box3().setFromObject(ROOM.group);
+      const ss = box.getSize(new THREE.Vector3());
+      ox = THREE.MathUtils.clamp(ox, -ss.x * 0.34, ss.x * 0.34);
+      oz = THREE.MathUtils.clamp(oz, -ss.z * 0.34, ss.z * 0.34);
+    } catch (e) {}
+  } else {
+    ox = THREE.MathUtils.clamp(ox, -2.2, 2.2);
+    oz = THREE.MathUtils.clamp(oz, -2.2, 2.2);
+  }
+  if (vrm._baseX === undefined) vrm._baseX = vrm.scene.position.x;
+  if (vrm._baseZ === undefined) vrm._baseZ = vrm.scene.position.z;
+  if (vrm._baseY === undefined) vrm._baseY = vrm.scene.position.y;
+  vrm.scene.position.x = vrm._baseX + ox;
+  vrm.scene.position.z = vrm._baseZ + oz;
+  vrm.scene.position.y = vrm._baseY + dyRaw * 0.5;
+}
+
+function updatePose(dt) {
+  const vrm = current;
+  if (!vrm || !vrm.humanoid) return;
+  if (vrm.playAnimation && vrm.mixer) return;
+  if (bvh.on) { applyBVH(dt); return; }
+
+  const hum = vrm.humanoid;
+  const head = hum.getNormalizedBoneNode('head');
+  const chest = hum.getNormalizedBoneNode('chest') || hum.getNormalizedBoneNode('spine');
+
+  motionT += dt;
+  idleT += dt;
+
+  const poses = vrm.poses;
+  if (poses) applyArms(motion === 'wave' ? poses.wave : poses.idle, dt);
+
+  // 挥手来回摆
+  if (motion === 'wave' && poses && poses.swingAxis) {
+    const RF = hum.getNormalizedBoneNode('rightLowerArm');
+    if (RF) {
+      _q.setFromAxisAngle(poses.swingAxis, Math.sin(motionT * 9) * 0.55);
+      RF.quaternion.premultiply(_q);
+    }
+  }
+
+  let headX = Math.sin(idleT * 0.73) * 0.025;
+  let headY = Math.sin(idleT * 0.42) * 0.11;
+  let headZ = 0;
+  let chestX = Math.sin(idleT * 1.45) * 0.022;
+  let chestZ = Math.sin(idleT * 0.55) * 0.012;
+
+  if (motion === 'nod') {
+    const p = Math.min(1, motionT / 1.8);
+    headX += Math.sin(p * Math.PI * 4) * 0.26 * Math.sin(Math.PI * p);
+    if (p >= 1) setMotion('idle');
+  } else if (motion === 'bow') {
+    const p = Math.min(1, motionT / 2.6);
+    const k = Math.sin(Math.PI * p);
+    chestX += 0.72 * k;
+    headX += 0.12 * k;
+    if (p >= 1) setMotion('idle');
+  } else if (motion === 'turn') {
+    const p = Math.min(1, motionT / 2.6);
+    const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    vrm.scene.rotation.y = vrm.baseRotY + faceYaw + Math.PI * 2 * e;
+    if (p >= 1) { vrm.scene.rotation.y = vrm.baseRotY + faceYaw; setMotion('idle'); }
+  }
+
+  const basis = (vrm.poses && vrm.poses.basis) || { up: AX_Y, fwd: AX_Z, bow: AX_X };
+  if (head) {
+    _q.setFromAxisAngle(basis.bow, headX);
+    _q.multiply(_q2.setFromAxisAngle(basis.up, headY));
+    _q.multiply(_q3.setFromAxisAngle(basis.fwd, headZ));
+    head.quaternion.copy(_q);
+  }
+  if (chest) {
+    _q.setFromAxisAngle(basis.bow, chestX);
+    _q.multiply(_q2.setFromAxisAngle(basis.up, 0));
+    chest.quaternion.copy(_q);
+  }
+
+  // 眨眼
+  const em = vrm.expressionManager;
+  if (em) {
+    if (blinkT < 0) {
+      blinkTimer -= dt;
+      if (blinkTimer <= 0) blinkT = 0;
+    }
+    if (blinkT >= 0) {
+      blinkT += dt;
+      const D = 0.13;
+      let w = 0;
+      if (blinkT < D) w = blinkT / D;
+      else if (blinkT < D * 2) w = 1;
+      else if (blinkT < D * 3) w = 1 - (blinkT - D * 2) / D;
+      if (blinkT >= D * 3) { blinkT = -1; blinkTimer = 2.4 + Math.random() * 3.6; w = 0; }
+      try { em.setValue('blink', Math.max(0, Math.min(1, w))); } catch (e) {}
+    }
+  }
+  applyPokes(dt, false);
+}
+
+// ---------- VRMA 外部动作 ----------
+const ANIM_CDNS = [
+  'https://cdn.jsdelivr.net/npm/@pixiv/three-vrm-animation@3.6.1/lib/three-vrm-animation.module.min.js',
+  'https://unpkg.com/@pixiv/three-vrm-animation@3.6.1/lib/three-vrm-animation.module.min.js',
+  'https://registry.npmmirror.com/@pixiv/three-vrm-animation/3.6.1/files/lib/three-vrm-animation.module.min.js'
+];
+let animMod = null;
+let animLoading = null;
+
+async function ensureAnim() {
+  if (animMod) return animMod;
+  if (animLoading) return animLoading;
+  animLoading = (async () => {
+    let lastErr;
+    for (const url of ANIM_CDNS) {
+      try {
+        const mod = await import(url);
+        loader.register((parser) => new mod.VRMAnimationLoaderPlugin(parser));
+        animMod = mod;
+        return mod;
+      } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error('动作模块加载失败');
+  })();
+  return animLoading;
+}
+
+// 单次播放（AI 触发时用）：播完就停回待机；手动点的动作仍然循环
+const ONCE = { timer: 0, music: false };
+function cancelOnce() {
+  if (ONCE.timer) { clearTimeout(ONCE.timer); ONCE.timer = 0; }
+  if (current) current._onceStop = null;
+  ONCE.music = false;
+}
+function armOnceEnd(vrm, clip, opts) {
+  const dur = (clip && clip.duration) || 1;
+  if (opts && opts.music) ONCE.music = true;
+  const stop = () => {
+    if (ONCE.timer) { clearTimeout(ONCE.timer); ONCE.timer = 0; }
+    vrm._onceStop = null;
+    if (current !== vrm) return;
+    if (vrm.mixer) { try { vrm.mixer.stopAllAction(); } catch (e) {} }
+    vrm.playAnimation = false;
+    try { if (vrm.humanoid) vrm.humanoid.resetNormalizedPose(); } catch (e) {}
+    if (vrm.scene) vrm.scene.rotation.y = vrm.baseRotY + faceYaw;
+    motion = 'idle'; motionT = 0; syncMotionChips();
+    if (ONCE.music) { ONCE.music = false; try { musicStop(); } catch (e) {} }
+    setStatus('待机 · 动作只播了一次');
+    if (window.__diag) window.__diag('ev=vonceend&d=' + dur.toFixed(1));
+    try { idleRotSchedule(); } catch (e) {}   // 做完了，重新开始计数
+  };
+  vrm._onceStop = stop;
+  ONCE.timer = setTimeout(stop, Math.max(600, dur * 1000 + 400));
+}
+
+async function loadVRMA(file, opts) {
+  if (!current) { say('先载入一个 VRM 模型'); return; }
+  const once = !!(opts && opts.once);
+  setStatus('准备动作模块…');
+  let mod;
+  try { mod = await ensureAnim(); } catch (e) {
+    showError('动作模块加载失败（网络或 CDN）：' + (e && (e.message || e)));
+    setStatus('动作模块加载失败，检查网络后重试');
+    return;
+  }
+  const url = URL.createObjectURL(file);
+  setStatus('读取动作文件…');
+  loader.load(url, (gltf) => {
+    try {
+      const anims = gltf.userData.vrmAnimations;
+      if (!anims || !anims.length) { say('这个文件里没有 VRMA 动画'); return; }
+      if (!current) return;
+      const clip = mod.createVRMAnimationClip(anims[0], current);
+      if (!current.mixer) {
+        current.mixer = new THREE.AnimationMixer(current.scene);
+        current.mixer.addEventListener('finished', () => {
+          if (!current || !current._onceStop) return;
+          const f = current._onceStop;
+          current._onceStop = null;
+          // 延后一拍再停，避免在 mixer 派发事件的过程中改动 action
+          setTimeout(() => { try { f(); } catch (e) {} }, 0);
+        });
+      }
+      cancelOnce();
+      const action = current.mixer.clipAction(clip);
+      current.mixer.stopAllAction();
+      action.reset();
+      if (once) {
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+        action.play();
+        armOnceEnd(current, clip, opts);
+      } else {
+        action.setLoop(THREE.LoopRepeat, Infinity);
+        action.clampWhenFinished = false;
+        action.play();
+      }
+      current.playAnimation = true;
+      motion = 'idle'; motionT = 0; syncMotionChips();
+      setStatus('<b>播放动作</b> · ' + (file.name || '') +
+        (once ? '　只播一次' : '　　点「停止外部动作」回到待机'));
+    } catch (e) {
+      console.error(e);
+      showError('动作套用失败：' + (e && (e.message || e)));
+    }
+  },
+  undefined,
+  (err) => { console.error(err); say('动作文件读取失败'); });
+}
+
+function stopVRMA(silent) {
+  if (!current) return;
+  cancelOnce();
+  if (current.mixer) current.mixer.stopAllAction();
+  current.playAnimation = false;
+  // 停掉外部动作后把骨骼收回静止姿态，否则腿会停在上一帧的姿势
+  try { if (current.humanoid) current.humanoid.resetNormalizedPose(); } catch (e) {}
+  if (!silent) say('已停止外部动作');
+  try { idleRotSchedule(12000); } catch (e) {}
+}
+
+// ---------- 空闲小动作（随机轮播） ----------
+// 规则：无外部动作时每 10~16 秒随机做一个小动作；一次性播完才开始下一次计数。
+// 优先级：AI/手动触发的动作 > 空闲轮播；有动作在播就等着。
+const IDLE_ROT = { on: true, timer: 0, busyUntil: 0, last: '', list: ['d30', 'd34', 'd31', 'd32', 'd33', 'd28', 'd27'] };
+function idleRotClear() { if (IDLE_ROT.timer) { clearTimeout(IDLE_ROT.timer); IDLE_ROT.timer = 0; } }
+function idleRotPause(ms) { IDLE_ROT.busyUntil = Date.now() + (ms || 15000); }
+function idleRotSchedule(delay) {
+  idleRotClear();
+  if (!IDLE_ROT.on || !current) return;
+  const wait = (delay != null) ? delay : (10000 + Math.random() * 6000);
+  IDLE_ROT.timer = setTimeout(idleRotFire, Math.max(1500, wait));
+}
+async function idleRotFire() {
+  IDLE_ROT.timer = 0;
+  if (!IDLE_ROT.on || !current) return;
+  if (document.hidden) { idleRotSchedule(6000); return; }              // 后台就别动
+  if (bvh && bvh.on) { idleRotSchedule(5000); return; }                 // BVH 在走
+  if (current.playAnimation) { idleRotSchedule(4000); return; }         // 有动作在播（AI/手动）
+  if (typeof CHAT !== 'undefined' && CHAT && CHAT.busy) { idleRotSchedule(4000); return; }  // 正在聊天，让 AI 优先
+  if (Date.now() < IDLE_ROT.busyUntil) { idleRotSchedule(IDLE_ROT.busyUntil - Date.now() + 800); return; }
+  const pool = IDLE_ROT.list.filter((id) => id !== IDLE_ROT.last);
+  const id = pool[(Math.random() * pool.length) | 0];
+  if (!id) { idleRotSchedule(12000); return; }
+  IDLE_ROT.last = id;
+  if (window.__diag) window.__diag('ev=vidlerot&id=' + id);
+  try {
+    await playVRMAUrl('vrm/dance/' + id + '.vrma', { once: true });
+    setStatus('空闲小动作 · ' + id);
+  } catch (e) {
+    idleRotSchedule(15000);
+  }
+}
+
+// ---------- 表情 ----------
+function listExpressions(em) {
+  const out = new Set();
+  try {
+    if (Array.isArray(em.expressions)) em.expressions.forEach((e) => { if (e && e.expressionName) out.add(e.expressionName); });
+    if (!out.size && em.expressionMap) Object.keys(em.expressionMap).forEach((k) => {
+      const e = em.expressionMap[k]; out.add((e && e.expressionName) || k);
+    });
+  } catch (e) {}
+  if (!out.size) MOODS.forEach((m) => { try { if (em.getExpression && em.getExpression(m)) out.add(m); } catch (e) {} });
+  return out;
+}
+function buildChips(vrm) {
+  const box = $('moods');
+  box.innerHTML = '';
+  Object.keys(chipEls).forEach((k) => delete chipEls[k]);
+  const em = vrm.expressionManager;
+  const names = em ? listExpressions(em) : new Set();
+  MOODS.forEach((n) => {
+    if (!names.has(n)) return;
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.textContent = MOOD_LABEL[n] || n;
+    b.addEventListener('click', () => setMood(n, !b.classList.contains('on')));
+    chipEls[n] = b;
+    box.appendChild(b);
+  });
+  if (!box.children.length) box.innerHTML = '<span class="dim">这个模型没有预设表情</span>';
+  else {
+    const reset = document.createElement('button');
+    reset.className = 'chip';
+    reset.textContent = '复位';
+    reset.addEventListener('click', () => MOODS.forEach((m) => setMood(m, false)));
+    box.appendChild(reset);
+  }
+}
+function setMood(name, on) {
+  const em = current && current.expressionManager;
+  if (!em) return;
+  MOODS.forEach((m) => {
+    if (m === name) return;
+    try { em.setValue(m, 0); } catch (e) {}
+    if (chipEls[m]) chipEls[m].classList.remove('on');
+  });
+  try { em.setValue(name, on ? 1 : 0); } catch (e) {}
+  if (chipEls[name]) chipEls[name].classList.toggle('on', on);
+  try { applyMoodMotion(name, on); } catch (e) {}
+}
+
+// ---------- 背景 ----------
+const BG_PRESETS = [
+  { id: 'dark', label: '深色', css: '#15171c' },
+  { id: 'light', label: '浅色', css: '#eef1f6' },
+  { id: 'warm', label: '暖光', css: 'radial-gradient(circle at 50% 35%,#4a3b30 0%,#241d19 55%,#100d0b 100%)' },
+  { id: 'blue', label: '青灰', css: 'radial-gradient(circle at 50% 30%,#2c3c4a 0%,#182027 55%,#0b0f12 100%)' },
+  { id: 'pink', label: '樱粉', css: 'linear-gradient(180deg,#f6d9e3 0%,#e7bccd 45%,#c79bb2 100%)' },
+];
+let bgImageUrl = null;
+
+function applyBg(css) {
+  $('stage').style.backgroundImage = css;
+  $('stage').style.backgroundColor = css.startsWith('#') ? css : 'transparent';
+}
+let bgPano = null;
+const PANO_PRESETS = [
+  { id: 'room', label: '小屋', file: 'vrm/bg/room.jpg' },
+  { id: 'park', label: '室外', file: 'vrm/bg/park.jpg' },
+];
+function clearPano() {
+  if (!bgPano) return;
+  scene.remove(bgPano.mesh);
+  bgPano.mesh.geometry.dispose();
+  bgPano.tex.dispose();
+  bgPano = null;
+}
+function setPanoView() {
+  if (!bgPano) return;
+  const k = 100 / Math.max(100, +$('bgzoom').value);
+  const sft = (+$('bgpan').value) / 100;
+  const t = bgPano.tex;
+  t.repeat.set(k, k);
+  t.offset.set(0.5 - 0.5 * k, 0.5 - 0.5 * k + sft * 0.5);
+  t.needsUpdate = true;
+}
+function applyPano(url) {
+  clearPano();
+  const tex = new THREE.TextureLoader().load(url, () => setPanoView());
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  const geo = new THREE.SphereGeometry(60, 48, 24);
+  geo.scale(-1, 1, 1);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, depthWrite: false }));
+  mesh.renderOrder = -1;
+  scene.add(mesh);
+  scene.background = null;
+  $('stage').style.backgroundImage = 'none';
+  bgImageUrl = null;
+  bgPano = { mesh, tex };
+  say('全景背景');
+}
+function applyModelScale() {
+  if (!current) return;
+  const k = (+$('mscale').value) / 100;
+  current.scene.scale.setScalar(k);
+  try { current.scene.updateMatrixWorld(true); } catch (e) {}
+  fixSpringForScale(current, k);
+}
+// 缩放补偿：three-vrm 的 spring bone 用世界单位做重力/刚度/碰撞，
+// 模型缩小后世界距离变小而半径不变，碰撞球相对变大把裙摆顶开。
+// 记录原始参数，按缩放系数等比还原。
+function springBaseOf(vrm) {
+  const sm = vrm && vrm.springBoneManager;
+  if (!sm) return;
+  if (!vrm._springBase) {
+    vrm._springBase = [];
+    for (const j of sm.joints) vrm._springBase.push({ j, s: j.settings.stiffness, g: j.settings.gravityPower, h: j.settings.hitRadius });
+    vrm._colliderBase = [];
+    for (const c of sm.colliders) {
+      const r = c.shape && typeof c.shape.radius === 'number' ? c.shape.radius : null;
+      vrm._colliderBase.push({ c, r });
+    }
+  }
+}
+function fixSpringForScale(vrm, k) {
+  springBaseOf(vrm);
+  if (!vrm || !vrm._springBase) return;
+  for (const b of vrm._springBase) {
+    try { b.j.settings.stiffness = b.s * k; b.j.settings.gravityPower = b.g * k; b.j.settings.hitRadius = b.h * k; } catch (e) {}
+  }
+  for (const b of vrm._colliderBase) {
+    if (b.r != null) { try { b.c.shape.radius = b.r * k; } catch (e) {} }
+  }
+  try { vrm.springBoneManager.reset(); } catch (e) {}
+}
+$('mscale').addEventListener('input', () => {
+  applyModelScale();
+  if (ROOM && ROOM.on) { try { goRoomView(); } catch (e) {} }
+  else { try { goView('full', true); } catch (e) {} }
+});
+// ---------- 分层场景：天空 / 远景 / 近景地面 ----------
+const LAYER = { on: false, sky: null, far: null, ground: null, shadow: null };
+function disposeLayers() {
+  if (ROOM && ROOM.on) disposeRoom();
+  ['sky', 'far', 'ground', 'shadow'].forEach((k) => {
+    const m = LAYER[k];
+    if (!m) return;
+    scene.remove(m);
+    try { m.geometry.dispose(); } catch (e) {}
+    try { if (m.material.map) m.material.map.dispose(); m.material.dispose(); } catch (e) {}
+    LAYER[k] = null;
+  });
+  LAYER.on = false;
+  scene.fog = null;
+}
+function lyrVal(id, dv) { const el = $(id); return el ? +el.value : dv; }
+function applyLayerSizes() {
+  if (!LAYER.on) return;
+  const skyR = lyrVal('lyrSky', 450);
+  const farR = lyrVal('lyrFar', 26);
+  const farH = lyrVal('lyrFarH', 55) / 100;
+  const nearS = lyrVal('lyrNear', 40);
+  const hor = lyrVal('bgpan', 0) / 100;
+
+  LAYER.sky.scale.setScalar(skyR);
+  const st = LAYER.sky.material.map;
+  st.wrapT = THREE.ClampToEdgeWrapping;
+  st.repeat.set(1, 0.46);
+  st.offset.set(0, 0.54);
+  const cylH = farR * farH * 2.2;
+  LAYER.far.scale.set(farR, cylH, farR);
+  LAYER.far.position.y = cylH / 2;
+  // 远景竖条带：取样画面中部（地平线附近）
+  const t = LAYER.far.material.map;
+  t.repeat.set(1, 0.26);
+  t.offset.set(0, 0.30 + hor * 0.35);
+  LAYER.ground.scale.set(nearS, nearS, 1);
+  LAYER.ground.position.y = 0.004;
+  LAYER.ground.material.map.repeat.set(nearS / 2, nearS / 2);
+  const sh = LAYER.shadow;
+  sh.scale.setScalar(Math.max(0.7, nearS * 0.045));
+  sh.position.y = 0.012;
+}
+function buildLayers() {
+  disposeLayers();
+  clearPano();
+  const tl = new THREE.TextureLoader();
+
+  const skyTex = tl.load('vrm/bg/sky.jpg');
+  skyTex.colorSpace = THREE.SRGBColorSpace;
+  const skyGeo = new THREE.SphereGeometry(1, 48, 24);
+  skyGeo.scale(-1, 1, 1);
+  const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ map: skyTex, depthWrite: false }));
+  sky.renderOrder = -3;
+  scene.add(sky);
+
+  const farTex = tl.load('vrm/bg/forest.jpg');
+  farTex.colorSpace = THREE.SRGBColorSpace;
+  farTex.wrapS = THREE.RepeatWrapping;
+  farTex.wrapT = THREE.ClampToEdgeWrapping;
+  const far = new THREE.Mesh(
+    new THREE.CylinderGeometry(1, 1, 1, 64, 1, true),
+    new THREE.MeshBasicMaterial({ map: farTex, side: THREE.BackSide, fog: false })
+  );
+  far.renderOrder = -2;
+  scene.add(far);
+
+  const grTex = tl.load('vrm/bg/grass.jpg');
+  grTex.colorSpace = THREE.SRGBColorSpace;
+  grTex.wrapS = grTex.wrapT = THREE.RepeatWrapping;
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshStandardMaterial({ map: grTex, roughness: 1, metalness: 0 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.renderOrder = -1;
+  scene.add(ground);
+
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g2 = c.getContext('2d');
+  const grd = g2.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grd.addColorStop(0, 'rgba(0,0,0,0.45)');
+  grd.addColorStop(0.5, 'rgba(0,0,0,0.12)');
+  grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g2.fillStyle = grd; g2.fillRect(0, 0, 128, 128);
+  const shTex = new THREE.CanvasTexture(c);
+  const shadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false })
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.renderOrder = 0;
+  scene.add(shadow);
+
+  scene.fog = new THREE.Fog(0xd7e3ea, farR * 1.4, farR * 5.0);
+  LAYER.sky = sky; LAYER.far = far; LAYER.ground = ground; LAYER.shadow = shadow;
+  LAYER.on = true;
+  $('stage').style.backgroundImage = 'none';
+  applyLayerSizes();
+  say('分层场景已开启');
+}
+// ---------- 程序化小屋（三面墙 + 地板 + 窗 + CC0 家具） ----------
+const ROOM = { on: false, group: null, ratio: 1, furn: [] };
+function disposeRoom() {
+  if (!ROOM.group) return;
+  scene.remove(ROOM.group);
+  ROOM.group.traverse((o) => {
+    if (o.isMesh) {
+      try { o.geometry.dispose(); } catch (e) {}
+      try { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } catch (e) {}
+    }
+  });
+  ROOM.group = null; ROOM.on = false; ROOM.furn = [];
+}
+let userRoomGltf = null;
+try {
+  loader.load('vrm/scene/room.glb', (gl) => {
+    userRoomGltf = gl.scene;
+    say('检测到自定义房间 room.glb');
+    if (ROOM && ROOM.on) { try { buildRoom(); } catch (e) {} }
+  }, undefined, () => {});
+} catch (e) {}
+
+function buildUserRoom(g, ratio) {
+  const grp = new THREE.Group();
+  grp.name = 'user-room';
+  const o = g;
+  const box = new THREE.Box3().setFromObject(o);
+  const size = box.getSize(new THREE.Vector3());
+  const k = (3.2 * ratio) / Math.max(0.01, size.y);   // 按房间高度归一化
+  o.scale.setScalar(k);
+  const box2 = new THREE.Box3().setFromObject(o);
+  const c2 = box2.getCenter(new THREE.Vector3());
+  o.position.x -= c2.x;
+  o.position.z -= c2.z;
+  o.position.y -= box2.min.y;
+  grp.add(o);
+  const rl = new THREE.PointLight(0xfff0dc, 1.2 * ratio, 20 * ratio, 1.6);
+  rl.position.set(0, 2.2 * ratio, 0);
+  grp.add(rl);
+  return grp;
+}
+
+function goRoomView() {
+  if (!ROOM.on || !ROOM.group) return;
+  try {
+    // 按房间尺寸取景：换模型时构图保持一致，也不会退到墙外
+    let D = 4.0, H = 2.4;
+    try {
+      const size = new THREE.Box3().setFromObject(ROOM.group).getSize(new THREE.Vector3());
+      D = Math.max(1.5, size.z); H = Math.max(1.2, size.y);
+    } catch (e) {}
+    const kS = ($('mscale') ? +$('mscale').value : 100) / 100;
+    const hh = Math.max(0.35, (metrics.h || 1.5) * kS);
+    const tgtY = hh * 0.52;
+    const camY = tgtY + hh * 0.25;
+    const base = Math.max(0.9, Math.min(hh * 2.25, D * 0.45));
+    // 正脸方向：眼睛中点相对头骨的水平向量（模型无关）
+    let frontAz = (typeof faceYaw === 'number' ? faceYaw : 0);
+    try {
+      const hum = current && current.humanoid;
+      const nodeOf = (n) => hum && (hum.getNormalizedBoneNode(n) || hum.getRawBoneNode(n));
+      const hd = nodeOf('head'), le = nodeOf('leftEye'), re = nodeOf('rightEye');
+      if (hd && le && re) {
+        const v = (o) => new THREE.Vector3().setFromMatrixPosition(o.matrixWorld);
+        const Hp = v(hd), L = v(le), R = v(re);
+        const f = L.clone().add(R).multiplyScalar(0.5).sub(Hp); f.y = 0;
+        if (f.lengthSq() > 1e-8) frontAz = Math.atan2(f.x, f.z);
+      }
+    } catch (e) {}
+    let az = frontAz, dist = base, found = false;
+    const ray = new THREE.Raycaster();
+    const dir = new THREE.Vector3();
+    for (const df of [1.0, 0.88, 0.76]) {
+      const d = base * df;
+      for (const oa of [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05]) {
+        const a = frontAz + oa;
+        camera.position.set(Math.sin(a) * d, camY, Math.cos(a) * d);
+        dir.set(0, tgtY, 0).sub(camera.position).normalize();
+        ray.set(camera.position, dir);
+        ray.far = Math.max(0.3, d - 0.06);
+        let blocked = false;
+        try { blocked = ray.intersectObject(ROOM.group, true).length > 0; } catch (e) {}
+        if (!blocked) { az = a; dist = d; found = true; break; }
+      }
+      if (found) break;
+    }
+    camera.position.set(Math.sin(az) * dist, camY, Math.cos(az) * dist);
+    if (new URLSearchParams(location.search).has('diagview')) setTimeout(() => setStatus('D=' + D.toFixed(2) + ' H=' + H.toFixed(2) + ' dist=' + dist.toFixed(2) + ' az=' + az.toFixed(2) + ' ok=' + (found ? 1 : 0)), 1500);
+    controls.target.set(0, tgtY, 0);
+    controls.minDistance = h * 0.15;
+    controls.maxDistance = Math.max(2.0, h * 6);
+    controls.update();
+  } catch (e) {}
+}
+function buildRoom() {
+  disposeRoom();
+  clearPano();
+  disposeLayers();
+  const k = $('roomScale') ? (+$('roomScale').value) / 100 : 1;
+  const ch = (metrics.h || 1.5);
+  const ratio = Math.max(0.55, ch / 1.65) * k;   // 房间按她的身高归一化
+  ROOM.ratio = ratio;
+  const H = 3.2 * ratio, W = 5.8 * ratio, D = 6.0 * ratio;
+
+  if (userRoomGltf) {
+    const grp = buildUserRoom(userRoomGltf.clone(true), ratio);
+    scene.add(grp);
+    ROOM.group = grp;
+    ROOM.on = true;
+    $('stage').style.backgroundImage = 'none';
+    goRoomView();
+    say('自定义房间已载入');
+    return;
+  }
+
+  const g = new THREE.Group();
+  g.name = 'room';
+  scene.add(g);
+
+  // 地板（木纹平铺）
+  const ft = new THREE.TextureLoader().load('vrm/scene/tex/floor.jpg');
+  ft.colorSpace = THREE.SRGBColorSpace;
+  ft.wrapS = ft.wrapT = THREE.RepeatWrapping;
+  ft.repeat.set(W / 1.1, D / 1.1);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W / 2, D / 2),
+    new THREE.MeshStandardMaterial({ map: ft, roughness: 0.95, metalness: 0 }));
+  floor.rotation.x = -Math.PI / 2;
+  g.add(floor);
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xefe8dc, roughness: 1, side: THREE.DoubleSide });
+  // 后墙带窗：窗洞左右/上下四块
+  const ww = 1.0 * ratio, wh = 0.85 * ratio, sillY = 0.95 * ratio;
+  const cx = 0;
+  const leftW = (W - ww) / 2;
+  const parts = [
+    { w: leftW, h: H, x: cx - ww / 2 - leftW / 2, y: H / 2 },
+    { w: leftW, h: H, x: cx + ww / 2 + leftW / 2, y: H / 2 },
+    { w: ww, h: H - sillY - wh, x: cx, y: sillY + wh + (H - sillY - wh) / 2 },
+    { w: ww, h: sillY, x: cx, y: sillY / 2 },
+  ];
+  parts.forEach((q) => {
+    if (q.w <= 0.001 || q.h <= 0.001) return;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(q.w, q.h), wallMat);
+    m.position.set(q.x, q.y, -D / 2);
+    g.add(m);
+  });
+  // 左右墙
+  const lw = new THREE.Mesh(new THREE.PlaneGeometry(D, H), wallMat);
+  lw.rotation.y = Math.PI / 2;
+  lw.position.set(-W / 2, H / 2, 0);
+  g.add(lw);
+  const rw = new THREE.Mesh(new THREE.PlaneGeometry(D, H), wallMat);
+  rw.rotation.y = -Math.PI / 2;
+  rw.position.set(W / 2, H / 2, 0);
+  g.add(rw);
+  // 天花板
+  const ceilMat = new THREE.MeshStandardMaterial({ color: 0xf7f3ec, roughness: 1, side: THREE.DoubleSide });
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), ceilMat);
+  ceil.rotation.x = Math.PI / 2;
+  ceil.position.y = H;
+  g.add(ceil);
+
+  // 窗外天空板（贴在窗洞外侧，避免看到黑底）
+  const skyT = new THREE.TextureLoader().load('vrm/bg/sky.jpg');
+  skyT.colorSpace = THREE.SRGBColorSpace;
+  skyT.wrapT = THREE.ClampToEdgeWrapping;
+  skyT.repeat.set(1, 0.35);
+  skyT.offset.set(0.3, 0.62);
+  const skyPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(ww * 3.2, wh * 2.6),
+    new THREE.MeshBasicMaterial({ map: skyT })
+  );
+  skyPlane.position.set(0, sillY + wh / 2, -D / 2 - 0.6 * ratio);
+  g.add(skyPlane);
+
+  // 窗外透进来的天光 + 室内顶灯
+  const winLight = new THREE.PointLight(0xfff3d8, 0.9 * ratio, 12 * ratio, 2);
+  winLight.position.set(0, sillY + wh / 2, -D / 2 + 0.4 * ratio);
+  g.add(winLight);
+  const roomLight = new THREE.PointLight(0xfff0dc, 1.1 * ratio, 20 * ratio, 1.6);
+  roomLight.position.set(0, H * 0.92, 0);
+  g.add(roomLight);
+
+  // 家具：CC0 KayKit
+  const fscale = 0.62 * ratio;
+  const items = [
+    { f: 'bed_double_A.gltf', x: -W * 0.27, z: -D * 0.30, ry: 0.0 },
+    { f: 'cabinet_medium.gltf', x: W * 0.30, z: -D / 2 + 0.25 * ratio, ry: 0 },
+    { f: 'armchair.gltf', x: W * 0.18, z: D * 0.12, ry: -0.7 },
+  ];
+  items.forEach((it) => {
+    loader.load('vrm/scene/kaykit/' + it.f, (gl) => {
+      const o = gl.scene;
+      o.scale.setScalar(fscale);
+      o.position.set(it.x, 0, it.z);
+      o.rotation.y = it.ry;
+      try { o.traverse((n) => { if (n.isMesh) { n.frustumCulled = false; } }); } catch (e) {}
+      g.add(o);
+      ROOM.furn.push(o);
+    }, undefined, () => {});
+  });
+
+  ROOM.group = g;
+  ROOM.on = true;
+  scene.fog = null;
+  $('stage').style.backgroundImage = 'none';
+  goRoomView();
+  say('小屋已开启');
+}
+if ($('roomScale')) $('roomScale').addEventListener('input', () => {
+  if (!ROOM.on) return;
+  try { buildRoom(); } catch (err) { say('小屋重建失败：' + (err.message || err)); }
+  setTimeout(() => { try { goRoomView(); } catch (e) {} }, 60);
+});
+function applyRoomScale(v) {
+  if ($('roomScale')) $('roomScale').value = v;
+  if (!ROOM.on) return;
+  buildRoom();
+  setTimeout(() => { try { goRoomView(); } catch (e) {} }, 60);
+}
+function stepRoomScale(d) {
+  const el = $('roomScale'); if (!el) return;
+  const v = Math.max(+el.min, Math.min(+el.max, (+el.value) + d));
+  el.value = v;
+  applyRoomScale(v);
+  say('小屋大小 ' + v);
+}
+function stepModelScale(d) {
+  const el = $('mscale'); if (!el) return;
+  const v = Math.max(+el.min, Math.min(+el.max, (+el.value) + d));
+  el.value = v;
+  applyModelScale();
+  if (ROOM && ROOM.on && userRoomGltf) { try { buildRoom(); } catch (e) {} }
+  else { try { goView('full', true); } catch (e) {} }
+  say('角色大小 ' + v);
+}
+$('rminus') && $('rminus').addEventListener('click', () => stepRoomScale(-10));
+$('rplus') && $('rplus').addEventListener('click', () => stepRoomScale(10));
+$('mminus') && $('mminus').addEventListener('click', () => stepModelScale(-5));
+$('mplus') && $('mplus').addEventListener('click', () => stepModelScale(5));
+if ($('faceyaw')) $('faceyaw').addEventListener('input', () => {
+  faceYaw = (+$('faceyaw').value) * Math.PI / 180;
+  if (current && current.scene) current.scene.rotation.y = current.baseRotY + faceYaw;
+});
+$('lyrSky').addEventListener('input', applyLayerSizes);
+$('lyrFar').addEventListener('input', applyLayerSizes);
+$('lyrFarH').addEventListener('input', applyLayerSizes);
+$('lyrNear').addEventListener('input', applyLayerSizes);
+$('bgpan').addEventListener('input', applyLayerSizes);
+$('bgzoom').addEventListener('input', setPanoView);
+$('bgpan').addEventListener('input', setPanoView);
+function renderBgChips() {
+  const box = $('bgchips');
+  box.innerHTML = '';
+  BG_PRESETS.forEach((b) => {
+    const el = document.createElement('button');
+    el.className = 'chip';
+    el.textContent = b.label;
+    el.addEventListener('click', () => { bgImageUrl = null; clearPano(); applyBg(b.css); });
+    box.appendChild(el);
+  });
+  const rm = document.createElement('button');
+  rm.className = 'chip';
+  rm.textContent = '场景·小屋';
+  rm.addEventListener('click', () => buildRoom());
+  box.appendChild(rm);
+  const sc = document.createElement('button');
+  sc.className = 'chip';
+  sc.textContent = '场景·森林';
+  sc.addEventListener('click', () => buildLayers());
+  box.appendChild(sc);
+  const sc2 = document.createElement('button');
+  sc2.className = 'chip';
+  sc2.textContent = '场景·关闭';
+  sc2.addEventListener('click', () => { disposeLayers(); applyBg('#15171c'); });
+  box.appendChild(sc2);
+  PANO_PRESETS.forEach((pn) => {
+    const el = document.createElement('button');
+    el.className = 'chip';
+    el.textContent = '全景·' + pn.label;
+    el.addEventListener('click', () => applyPano(pn.file));
+    box.appendChild(el);
+  });
+  const img = document.createElement('button');
+  img.className = 'chip';
+  img.textContent = '本地图片';
+  img.addEventListener('click', () => $('bgfile').click());
+  box.appendChild(img);
+}
+renderBgChips();
+(function () {
+  try {
+    const qs = new URLSearchParams(location.search);
+    if (qs.get('rot') !== null) { $('faceyaw').value = qs.get('rot'); faceYaw = (+qs.get('rot')) * Math.PI / 180; }
+    if (qs.get('bgzoom')) $('bgzoom').value = qs.get('bgzoom');
+    if (qs.get('bgpan')) $('bgpan').value = qs.get('bgpan');
+    if (qs.get('mscale')) $('mscale').value = qs.get('mscale');
+    if (qs.get('roomscale')) $('roomScale').value = qs.get('roomscale');
+    if (qs.get('light')) { $('lightrange').value = qs.get('light'); $('lightval').textContent = qs.get('light') + '%'; }
+    ['lyrSky', 'lyrFar', 'lyrFarH', 'lyrNear'].forEach((k) => {
+      const v = qs.get(k.toLowerCase());
+      if (v) $(k).value = v;
+    });
+    const dz = parseFloat(qs.get('dist') || '0');
+    if (dz > 0) { camera.position.set(0, 1.0, dz); controls.target.set(0, 0.8, 0); controls.update(); }
+    if (qs.get('scene') === 'forest') buildLayers();
+    if (qs.get('scene') === 'room') { setTimeout(() => { try { buildRoom(); } catch (e) {} }, 1200); }
+    const pn = qs.get('pano');
+    if (pn) {
+      const hit = PANO_PRESETS.find((x) => x.id === pn || x.file.endsWith(pn));
+      if (hit) { applyPano(hit.file); setTimeout(() => { try { setPanoView(); } catch (e) {} }, 800); }
+    }
+  } catch (e) {}
+})();
+$('bgfile').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  if (bgImageUrl) URL.revokeObjectURL(bgImageUrl);
+  clearPano();
+  bgImageUrl = URL.createObjectURL(f);
+  applyBg('url("' + bgImageUrl + '")');
+  say('背景已换成图片');
+});
+$('menub').addEventListener('click', () => {
+  const p = $('menupanel');
+  p.classList.toggle('show');
+  $('menub').classList.toggle('on', p.classList.contains('show'));
+  if (!p.classList.contains('show')) {
+    $('meshpanel').classList.remove('show');
+    $('meshes').classList.remove('on');
+  }
+});
+$('menuclose').addEventListener('click', () => {
+  $('menupanel').classList.remove('show');
+  $('menub').classList.remove('on');
+});
+// 待机动作开关 + 调参台入口
+(function bindMotionUI() {
+  const b = $('motionIdle');
+  if (b) b.addEventListener('click', () => {
+    idleMotionOn = !idleMotionOn;
+    b.classList.toggle('on', idleMotionOn);
+    b.textContent = '摇尾待机 · ' + (idleMotionOn ? '开' : '关');
+    if (current && current._mr) current._mr.setGroup('idle', idleMotionOn);
+    say(idleMotionOn ? '尾巴和耳朵开始动了' : '待机动作已关');
+  });
+  const t = $('openTuner');
+  if (t) t.addEventListener('click', () => window.open('./tools/motion-tuner.html', '_blank'));
+  // 控制台调试口：__motion.rig.setModulate({tail:{amp:2}}) 之类
+  window.__motion = {
+    get rig() { return current && current._mr; },
+    info() { return current && current._mr ? current._mr.info : null; },
+    set(mod) { if (current && current._mr) current._mr.setModulate(mod); },
+    mood(n) { applyMoodMotion(n, true); },
+    off() { if (current && current._mr) current._mr.setGroup('idle', false); },
+  };
+})();
+
+// ---------- 额外骨骼：耳朵 / 尾巴 / 头发 / 角 ----------
+const EXTRA_RE = /ear|tail|horn|wing|ahoge|hair|ribbon|mimi|耳|尾|角|髪|发/i;
+function collectExtras(vrm) {
+  const out = [];
+  vrm.scene.traverse((o) => {
+    if (!o.name || o.isMesh || o.isSkinnedMesh) return;
+    if (!EXTRA_RE.test(o.name)) return;
+    out.push(o);
+  });
+  return out.slice(0, 500);
+}
+function wordsForName(name) {
+  if (/tail|尾/i.test(name)) return ['尾巴！', '别拽尾巴', '唔…'];
+  if (/ear|耳/i.test(name)) return ['呀，耳朵', '别捏耳朵', '嘿嘿'];
+  if (/horn|角/i.test(name)) return ['碰到角了', '！'];
+  if (/hair|髪|发/i.test(name)) return ['别弄乱头发', '唔…'];
+  return null;
+}
+
+// ---------- 戳戳 / 抚摸：射线命中 → 最近骨骼 → 衰减偏转 ----------
+const raycaster = new THREE.Raycaster();
+const POKE_BONES = ['head', 'neck', 'chest', 'spine', 'hips',
+  'leftShoulder', 'rightShoulder', 'leftUpperArm', 'rightUpperArm',
+  'leftLowerArm', 'rightLowerArm', 'leftHand', 'rightHand',
+  'leftUpperLeg', 'rightUpperLeg', 'leftLowerLeg', 'rightLowerLeg'];
+const POKE_AMP = {
+  head: 0.26, neck: 0.18, chest: 0.12, spine: 0.10, hips: 0.10,
+  leftShoulder: 0.18, rightShoulder: 0.18,
+  leftUpperArm: 0.40, rightUpperArm: 0.40,
+  leftLowerArm: 0.34, rightLowerArm: 0.34,
+  leftHand: 0.30, rightHand: 0.30,
+  leftUpperLeg: 0.30, rightUpperLeg: 0.30,
+  leftLowerLeg: 0.28, rightLowerLeg: 0.28,
+};
+const PART_WORDS = {
+  head: ['别摸头啦', '唔…', '嘿嘿', '头发要乱了'],
+  neck: ['呀！', '痒'],
+  chest: ['诶？', '唔…'],
+  spine: ['诶？', '唔'],
+  hips: ['！！', '别戳那边'],
+  leftShoulder: ['呀！'], rightShoulder: ['呀！'],
+  leftUpperArm: ['痒', '嘿嘿'], rightUpperArm: ['痒', '嘿嘿'],
+  leftLowerArm: ['痒'], rightLowerArm: ['痒'],
+  leftHand: ['握手？', '痒'], rightHand: ['握手？', '痒'],
+  leftUpperLeg: ['痒…', '唔'], rightUpperLeg: ['痒…', '唔'],
+  leftLowerLeg: ['痒…'], rightLowerLeg: ['痒…'],
+};
+const FACE_WORDS = ['呀！', '诶？', '唔…', '嘿嘿'];
+
+const pokeAnim = [];
+const fxList = [];
+const ringGeo = new THREE.RingGeometry(0.46, 0.6, 48);
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+
+// 视线跟随：按住/移动到哪，人物就看哪，1.5 秒没动静就回到看镜头
+const focusPoint = new THREE.Vector3();
+let focusUntil = 0;
+
+function spawnRing(pos, hue) {
+  const mat = new THREE.MeshBasicMaterial({
+    color: hue, transparent: true, opacity: 0.95, side: THREE.DoubleSide, depthWrite: false,
+  });
+  const m = new THREE.Mesh(ringGeo, mat);
+  m.position.copy(pos);
+  m.scale.setScalar(Math.max(metrics.h * 0.02, 0.012));
+  m.lookAt(camera.position);
+  scene.add(m);
+  fxList.push({ mesh: m, t: 0, dur: 0.6 });
+}
+
+const bubbles = [];        // 只留一个，靠渲染循环计时（不依赖 setTimeout，浏览器节流也不怕）
+
+function popText(text, cx, cy) {
+  for (const b of bubbles) b.el.remove();
+  bubbles.length = 0;
+  const el = document.createElement('div');
+  el.className = 'bubble';
+  el.textContent = text;
+  const pad = 110;
+  const x = Math.max(pad, Math.min(window.innerWidth - pad, cx));
+  let y = cy - 105;
+  if (y < 92) y = cy + 105;
+  el.style.left = x + 'px';
+  el.style.top = y + 'px';
+  document.body.appendChild(el);
+  void el.offsetWidth;            // 强制一次布局，过渡才有起点
+  el.classList.add('in');
+  bubbles.push({ el, t: 0, fading: false });
+}
+
+function updateBubbles(dt) {
+  for (let i = bubbles.length - 1; i >= 0; i--) {
+    const b = bubbles[i];
+    b.t += dt;
+    if (!b.fading && b.t > 1.6) {
+      b.fading = true;
+      b.el.classList.remove('in');
+      b.el.classList.add('out');
+    }
+    if (b.t > 2.2) { b.el.remove(); bubbles.splice(i, 1); }
+  }
+}
+
+function reactFace(vrm) {
+  const em = vrm.expressionManager;
+  if (!em) return;
+  try {
+    em.setValue('surprised', 0.8);
+    setTimeout(() => { try { em.setValue('surprised', 0); } catch (e) {} }, 700);
+  } catch (e) {}
+}
+
+function pickAt(clientX, clientY) {
+  const vrm = current;
+  if (!vrm) return null;
+  const rect = $('c').getBoundingClientRect();
+  if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
+  const ndc = new THREE.Vector2(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1
+  );
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObject(vrm.scene, true).filter((h) => h.object.visible);
+  if (!hits.length) return null;
+  const p = hits[0].point.clone();
+  let best = null, bestD = Infinity, bestName = '';
+  for (const name of POKE_BONES) {
+    const b = vrm.humanoid.getNormalizedBoneNode(name);
+    if (!b) continue;
+    b.getWorldPosition(_v1);
+    const d = _v1.distanceTo(p);
+    if (d < bestD) { bestD = d; best = b; bestName = name; }
+  }
+  // 耳朵 / 尾巴 / 头发这类额外骨骼，明显更近才优先
+  let exBest = null, exD = Infinity;
+  for (const b of (vrm.extras || [])) {
+    b.getWorldPosition(_v1);
+    const d = _v1.distanceTo(p);
+    if (d < exD) { exD = d; exBest = b; }
+  }
+  if (exBest && (best == null || exD < bestD * 0.85)) {
+    return { point: p, bone: exBest, name: exBest.name || 'extra', dist: exD, extra: true };
+  }
+  if (!best) return null;
+  return { point: p, bone: best, name: bestName, dist: bestD };
+}
+
+// 往推力方向弯一下这根骨头
+function bendBone(bone, point, amp, dur, freq, post) {
+  const vrm = current;
+  const inv = new THREE.Quaternion();
+  vrm.scene.getWorldQuaternion(inv);
+  inv.invert();
+  const push = new THREE.Vector3();
+  camera.getWorldDirection(push);
+  push.applyQuaternion(inv).normalize();
+
+  bone.getWorldPosition(_v1);
+  let boneDir = null;
+  for (const c of bone.children) {
+    c.getWorldPosition(_v2);
+    if (_v2.distanceToSquared(_v1) > 1e-8) { boneDir = _v2.clone().sub(_v1); break; }
+  }
+  if (!boneDir) boneDir = new THREE.Vector3(0, -1, 0);
+  boneDir.applyQuaternion(inv).normalize();
+
+  const axis = new THREE.Vector3().crossVectors(boneDir, push);
+  if (axis.lengthSq() < 1e-8) axis.set(1, 0, 0); else axis.normalize();
+
+  for (let i = pokeAnim.length - 1; i >= 0; i--) if (pokeAnim[i].node === bone) pokeAnim.splice(i, 1);
+  pokeAnim.push({ node: bone, axis, amp, t: 0, dur, freq, prev: null, post: !!post });
+}
+
+function setFocus(p, x, y) {
+  focusPoint.copy(p);
+  focusUntil = performance.now() + 1500;
+}
+
+function pokeAt(clientX, clientY) {
+  const r = pickAt(clientX, clientY);
+  if (!r) return;
+  const baseAmp = r.extra ? 0.30 : (POKE_AMP[r.name] || 0.2);
+  const amp = baseAmp * (0.75 + Math.random() * 0.5);
+  bendBone(r.bone, r.point, amp, r.extra ? 0.7 : 0.85, r.extra ? 18 : 22, r.extra);
+  spawnRing(r.point, 0x8fd0ff);
+  spawnRing(r.point, 0xffffff);
+  const words = wordsForName(r.name) || PART_WORDS[r.name] || FACE_WORDS;
+  popText(words[(Math.random() * words.length) | 0], clientX, clientY);
+  reactFace(current);
+  setFocus(r.point);
+  if (window.__diag) window.__diag('ev=poke&bone=' + r.name + '&amp=' + amp.toFixed(2) + '&d=' + r.dist.toFixed(2));
+}
+
+// 抚摸：按住移动，持续施加很小的偏转
+let lastStrokeAt = 0;
+let strokeMode = false;
+function strokeAt(clientX, clientY) {
+  const now = performance.now();
+  if (now - lastStrokeAt < 120) return;
+  lastStrokeAt = now;
+  const r = pickAt(clientX, clientY);
+  if (!r) return;
+  bendBone(r.bone, r.point, (r.extra ? 0.05 : 0.045) + Math.random() * 0.04, 0.5, 26, r.extra);
+  setFocus(r.point);
+  if (Math.random() < 0.3) spawnRing(r.point, 0xffc7e0);
+}
+
+function applyPokes(dt, post) {
+  for (let i = pokeAnim.length - 1; i >= 0; i--) {
+    const p = pokeAnim[i];
+    if (!!p.post !== !!post) continue;
+    p.t += dt;
+    const k = 1 - p.t / p.dur;
+    if (k <= 0) {
+      if (p.prev) p.node.quaternion.copy(p.prev);
+      pokeAnim.splice(i, 1);
+      continue;
+    }
+    if (p.prev) p.node.quaternion.copy(p.prev);
+    p.prev = p.node.quaternion.clone();
+    const ang = Math.sin(p.t * p.freq) * p.amp * k * k;
+    _q.setFromAxisAngle(p.axis, ang);
+    p.node.quaternion.premultiply(_q);
+  }
+}
+
+function updateFx(dt) {
+  for (let i = fxList.length - 1; i >= 0; i--) {
+    const f = fxList[i];
+    f.t += dt;
+    const k = f.t / f.dur;
+    if (k >= 1) {
+      scene.remove(f.mesh);
+      f.mesh.material.dispose();
+      fxList.splice(i, 1);
+      continue;
+    }
+    f.mesh.scale.setScalar(Math.max(metrics.h * 0.02, 0.012) * (1 + k * 5));
+    f.mesh.material.opacity = 0.95 * (1 - k);
+    f.mesh.lookAt(camera.position);
+  }
+}
+
+// ---------- 循环 ----------
+// 有些手机浏览器（尤其是从 App 里点链接打开的标签页）会把 requestAnimationFrame
+// 完全挂起，表现就是页面停在「加载中」、模型画不出来。所以 rAF 之外再挂一个
+// setInterval 兜底：rAF 正常时不重复绘制，rAF 被挂起时由定时器驱动。
+const clock = new THREE.Clock();
+let lastRenderAt = 0;
+let lastStepAt = 0;
+let _fN = 0, _fT0 = 0;   // fps 采样（舞台态低于 20 帧要自动关房间）
+let rafSeen = false;
+
+function step() {
+  const now = performance.now();
+  // 小窗限帧 ~22fps：只给小卡片用，省电省热；全屏由父页面收起 mini 后再放开
+  if (MINI && now - lastRenderAt < 45) return;
+  const dt = lastStepAt ? Math.min((now - lastStepAt) / 1000, 0.05) : 0.016;
+  lastStepAt = now;
+
+  if (camAnim) {
+    camAnim.t = Math.min(1, camAnim.t + dt / 0.55);
+    const e = 1 - Math.pow(1 - camAnim.t, 3);
+    camera.position.lerpVectors(camAnim.fromPos, camAnim.toPos, e);
+    controls.target.lerpVectors(camAnim.fromTgt, camAnim.toTgt, e);
+    if (camAnim.t >= 1) camAnim = null;
+  }
+  controls.update();
+  if (performance.now() < focusUntil) lookTarget.position.copy(focusPoint);
+  else lookTarget.position.copy(camera.position);
+
+  if (current) {
+    try {
+      if (current.playAnimation && current.mixer) {
+        current.mixer.update(dt);
+      } else {
+        updatePose(dt);
+      }
+      // 参数化动作必须在 vrm.update 之前写，弹簧骨才能采样到；之后 postUpdate 把被物理覆写的那几根补回来
+      if (current._mr) current._mr.update(dt);
+      current.update(dt);
+      if (current._mr) { current._mr.postUpdate(); } else { updateExtras(dt); }
+      updateMouth(dt);
+      applyPokes(dt, true);
+    } catch (e) {
+      console.error(e);
+      if (window.__diag && !window.__frameErr) {
+        window.__frameErr = true;
+        window.__diag('ev=frameerr&m=' + encodeURIComponent((e && (e.stack || e.message)) || e).slice(0, 200));
+      }
+    }
+  }
+  updateFx(dt);
+  updateBubbles(dt);
+  renderer.render(scene, camera);
+  lastRenderAt = now;
+  _fN++; if (!_fT0) _fT0 = now;
+  if (now - _fT0 >= 1000) { window.__fps = _fN * 1000 / (now - _fT0); _fN = 0; _fT0 = now; }
+  window.__frames = (window.__frames || 0) + 1;
+  if (window.__diag && window.__frames === 1) window.__diag('ev=frame1');
+}
+
+// ---------- 耳朵 / 尾巴 的主动动作（叠加在 VRM 弹簧骨之后） ----------
+// 骨骼命名勘误：mimi_L/R = 真耳朵（spring group "mimi"）；sippo.002~013 = 真尾巴（spring group "sippo"）；
+// tail_L/R 是耳侧的发束，不要动它（之前误当成尾巴在甩）。
+const EX = { earL: [], earR: [], tail: [], t: 0, earPhase: -1, nextEar: 1.4, earSide: 1, tailRoot: null, tailRestWorld: null };
+function collectWagBones(vrm) {
+  EX.earL = []; EX.earR = []; EX.tail = [];
+  vrm.scene.traverse((o) => {
+    const n = o.name || '';
+    if (/^mimi_L/i.test(n)) EX.earL.push(o);
+    else if (/^mimi_R/i.test(n)) EX.earR.push(o);
+    else if (/^sippo\d*$/i.test(n)) EX.tail.push(o);   // GLTFLoader 会把 sippo.002 净化成 sippo002
+  });
+  const num = (o) => parseFloat((o.name.match(/(\d+)$/) || [0, 0])[1]) || 0;
+  EX.earL.sort((a, b) => num(a) - num(b));
+  EX.earR.sort((a, b) => num(a) - num(b));
+  EX.tail.sort((a, b) => num(a) - num(b));
+  // 摆尾巴要转「整条链的根」，但不能转到链根以外的父级（那样会变成整个人在摇）
+  EX.tailRoot = EX.tail.find((o) => !/^sippo/i.test(o.parent ? o.parent.name : '')) || (EX.tail.length ? EX.tail[0] : null);
+  EX.tailRestWorld = EX.tailRoot ? EX.tailRoot.getWorldQuaternion(new THREE.Quaternion()) : null;
+  if (window.__diag) window.__diag('ev=vextras&earL=' + EX.earL.length + '&earR=' + EX.earR.length + '&tail=' + EX.tail.length);
+}
+const AXIS_W = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
+const _ep1 = new THREE.Quaternion(), _ep2 = new THREE.Quaternion(), _ep3 = new THREE.Quaternion();
+function spinWorld(bone, axisWorld, ang) {
+  if (!bone || !ang) return;
+  if (bone.parent) bone.parent.getWorldQuaternion(_ep1); else _ep1.identity();
+  _ep2.setFromAxisAngle(axisWorld, ang);
+  _ep3.copy(_ep1).invert().multiply(_ep2).multiply(_ep1);
+  bone.quaternion.premultiply(_ep3);
+}
+function updateExtras(dt) {
+  if (!current) return;
+  EX.t += dt;
+  const mood = (current._mood) || 'happy';
+  // 一个来回约 4.6 秒，情绪只做小幅修正（尾巴太软，快了会卷成一圈）
+  const speed = { happy: 1.0, relaxed: 0.85, surprised: 1.2, angry: 1.1, sad: 0.7 }[mood] || 1.0;
+  // 尾巴：9.2 秒一个来回，幅度 0.11 rad，绕世界 Z 轴在 [-1,1] 之间对称摆
+  // 每帧都用「静止朝向 × 角度」绝对值写回，不做叠加，避免累积成绕圈
+  if (EX.tailRoot && EX.tailRestWorld) {
+    const wag = Math.sin(EX.t * Math.PI * 2 / 9.2 * speed) * 0.11;
+    _ep2.setFromAxisAngle(AXIS_W.z, wag);
+    _ep3.copy(_ep2).multiply(EX.tailRestWorld);          // 目标世界朝向
+    if (EX.tailRoot.parent) {
+      EX.tailRoot.parent.getWorldQuaternion(_ep1).invert();
+      EX.tailRoot.quaternion.copy(_ep1.multiply(_ep3));
+    } else EX.tailRoot.quaternion.copy(_ep3);
+  }
+  // 耳朵：常态小幅 + 随机抽动
+  const sway = Math.sin(EX.t * Math.PI * 2 * 0.55) * 0.16;
+  EX.nextEar -= dt;
+  if (EX.nextEar <= 0) { EX.earPhase = 0; EX.earSide = -EX.earSide; EX.nextEar = 1.4 + Math.random() * 2.4; }
+  let flick = 0;
+  if (EX.earPhase >= 0) {
+    EX.earPhase += dt;
+    const p = Math.min(1, EX.earPhase / 0.5);
+    flick = Math.sin(p * Math.PI) * 0.75;
+    if (p >= 1) EX.earPhase = -1;
+  }
+  const A = EX.earSide > 0 ? EX.earL : EX.earR;
+  const B = EX.earSide > 0 ? EX.earR : EX.earL;
+  A.forEach((b, i) => { spinWorld(b, AXIS_W.x, (sway + flick) * (i === 0 ? 1 : 0.5)); spinWorld(b, AXIS_W.z, sway * 0.7); });
+  B.forEach((b, i) => { spinWorld(b, AXIS_W.x, (sway * 0.7 + flick * 0.2) * (i === 0 ? 1 : 0.5)); spinWorld(b, AXIS_W.z, -sway * 0.5); });
+}
+
+
+
+// 包一层 fetch，失败时把 URL 记进错误对象，方便定位
+const RAW_FETCH = window.fetch.bind(window);
+window.fetch = function (input, init) {
+  const url = typeof input === 'string' ? input : (input && input.url) || '';
+  return RAW_FETCH(input, init).catch((e) => {
+    const err = new Error('无法连接：' + url);
+    err.url = url;
+    err.cause = e;
+    throw err;
+  });
+};
+
+// ================= 对话触发动作 =================
+const ACT_MAP = {
+  '打招呼': (o) => playVRMAUrl('vrm/VRMA_02.vrma', o),
+  '你好':   (o) => playVRMAUrl('vrm/VRMA_02.vrma', o),
+  '转圈':   (o) => playVRMAUrl('vrm/VRMA_05.vrma', o),
+  '比V':    (o) => playVRMAUrl('vrm/VRMA_03.vrma', o),
+  '开枪':   (o) => playVRMAUrl('vrm/VRMA_04.vrma', o),
+  '展示':   (o) => playVRMAUrl('vrm/VRMA_01.vrma', o),
+  '摆拍':   (o) => playVRMAUrl('vrm/VRMA_06.vrma', o),
+  '伸展':   (o) => playVRMAUrl('vrm/VRMA_07.vrma', o),
+  '挥手':   (o) => procMotion('wave', o),
+  '鞠躬':   (o) => procMotion('bow', o),
+  '点头':   (o) => procMotion('nod', o),
+  '跳舞':   (o) => randomDance(o),
+};
+// 程序动作本身是循环的，AI 触发时按大致时长自动收回待机
+const PROC_DUR = { wave: 3.2, nod: 2.0, bow: 2.8, turn: 2.8 };
+function procMotion(name, opts) {
+  setMotion(name);
+  if (opts && opts.once) {
+    const ms = (PROC_DUR[name] || 2.5) * 1000;
+    setTimeout(() => { if (motion === name) setMotion('idle'); }, ms);
+  }
+}
+const ACT_RULES = [
+  [/转个?圈|转一下|转圈/, '转圈'],
+  [/比个?V|剪刀手|耶[~！!]?$|V字/, '比V'],
+  [/开枪|射击|砰/, '开枪'],
+  [/跳个?舞|来一段|表演一下|跳舞/, '跳舞'],
+  [/打招呼|你好|嗨|早上好|晚上好|哈喽/, '打招呼'],
+  [/展示|看看你|转一下身|全身/, '展示'],
+  [/摆个?姿势|摆拍|模特/, '摆拍'],
+  [/伸个?懒腰|伸展|拉伸|活动一下/, '伸展'],
+  [/挥个?手|再见|拜拜/, '挥手'],
+  [/鞠躬|行礼/, '鞠躬'],
+  [/点个?头|嗯嗯/, '点头'],
+];
+let danceList = null;
+async function randomDance(opts) {
+  if (!danceList) {
+    try {
+      const j = await (await fetch('vrm/dance/dances.json?t=' + Date.now())).json();
+      danceList = j.filter((d) => !d.pose && d.dur > 3);
+    } catch (e) { danceList = []; }
+  }
+  if (!danceList.length) return;
+  const d = danceList[Math.floor(Math.random() * danceList.length)];
+  if (window.__diag) window.__diag('ev=vact&a=dance&id=' + d.id);
+  const o = Object.assign({}, opts || {}, { music: !!(opts && opts.once) });
+  await playVRMAUrl('vrm/dance/' + d.id + '.vrma', o).catch(() => {});
+  musicPlay(true);
+  const log = $('chatlog');
+  if (log) { const t = document.createElement('div'); t.className = 'msg sys'; t.textContent = '♪ ' + d.cn + '（' + d.jp + '） ' + d.dur.toFixed(0) + 's'; log.appendChild(t); log.scrollTop = 1e9; }
+}
+function runAction(name, opts) {
+  const fn = ACT_MAP[name];
+  if (!fn) return false;
+  const fail = (e) => {
+    chatPush('system', '动作加载失败：' + ((e && e.message) || e), 'sys');
+    if (window.__diag) window.__diag('ev=vacterr&m=' + encodeURIComponent((e && e.message) || String(e)));
+  };
+  try {
+    stopBVH();
+    const p = fn(opts || {});
+    // 异步失败必须接住，否则会冒成全局未处理 Promise 的红条
+    if (p && typeof p.then === 'function') p.catch(fail);
+    if (name !== '跳舞') { try { musicStop(); } catch (e) {} }
+    if (window.__diag) window.__diag('ev=vact&a=' + encodeURIComponent(name) + '&once=' + ((opts && opts.once) ? 1 : 0));
+  } catch (e) { fail(e); }
+  return true;
+}
+function detectAction(text) {
+  if (!text) return null;
+  // 1) 显式标签 [动作:跳舞]
+  const m = text.match(/[\[（(]\s*动作\s*[:：]\s*([^\]）)]+)[\]）)]/);
+  if (m) {
+    const raw = m[1].trim();
+    if (ACT_MAP[raw]) return raw;
+    for (const k of Object.keys(ACT_MAP)) if (raw.includes(k)) return k;
+  }
+  // 2) 关键词
+  for (const [re, name] of ACT_RULES) if (re.test(text)) return name;
+  return null;
+}
+function stripAction(text) {
+  return text.replace(/[\[（(]\s*动作\s*[:：][^\]）)]*[\]）)]/g, '').replace(/^\s+/, '');
+}
+
+// ================= 聊天 / TTS / 口型 / 情绪 =================
+const CFG_KEY = 'vrm_viewer_cfg_v1';
+const CFG_DEF = {
+  base: 'https://grsai.dakka.com.cn/v1',
+  key: '',            // 由用户自己填，别把密钥写进默认值
+  model: 'gemini-2.5-flash',
+  sys: '你就是画面里的这个女孩。用中文自然地聊天，一次回复不超过三句，可以带一点点语气词和动作描写。\n第一行必须写 [情绪:xx]，xx 只能从这些里选：开心、生气、难过、害羞、惊讶、放松、困。\n如果对话适合做动作（被要求跳舞、打招呼、转圈等），可以在回复末尾加一个 [动作:xx]，xx 从这些里选：打招呼、转圈、比V、开枪、展示、摆拍、伸展、跳舞、挥手、鞠躬、点头。不需要动作就不要加。\n不要提到自己是 AI 或模型。',
+  temp: 0.85, max: 500,
+  tts: 'local',
+  ttsBase: 'http://127.0.0.1:8777/v1',
+  voice: 'zh-CN-XiaoxiaoNeural',
+  mouth: 1,
+};
+function loadCfg() {
+  try { return Object.assign({}, CFG_DEF, JSON.parse(localStorage.getItem(CFG_KEY) || '{}')); }
+  catch (e) { return Object.assign({}, CFG_DEF); }
+}
+const CFG = loadCfg();
+function saveCfg() { try { localStorage.setItem(CFG_KEY, JSON.stringify(CFG)); } catch (e) {} }
+
+// ---- 情绪 → 表情 ----
+const EMO_CANDIDATES = {
+  '开心': ['happy', 'joy', 'Kirakira'], '高兴': ['happy', 'joy'], '快乐': ['happy', 'joy'],
+  '生气': ['angry'], '愤怒': ['angry'],
+  '难过': ['sad', 'sorrow'], '伤心': ['sad', 'sorrow'], '悲伤': ['sad', 'sorrow'],
+  '害羞': ['Cheek', 'CheekPuff', 'happy', 'relaxed'], '脸红': ['Cheek', 'CheekPuff', 'happy'],
+  '惊讶': ['surprised', 'EyeWideLeft', 'EyeWideRight'], '吃惊': ['surprised'],
+  '放松': ['relaxed', 'fun'], '困': ['blink', 'relaxed'], '害怕': ['sad', 'angry'],
+  '委屈': ['sad'], '无奈': ['relaxed'], '温柔': ['relaxed', 'happy'],
+};
+let emoTimer = 0;
+function clearEmotions(vrm) {
+  const em = vrm && vrm.expressionManager; if (!em) return;
+  const map = em.expressionMap || {};
+  for (const k of Object.keys(map)) {
+    if (['aa', 'ih', 'ou', 'ee', 'oh', 'blink', 'blinkLeft', 'blinkRight', 'lookUp', 'lookDown', 'lookLeft', 'lookRight'].includes(k)) continue;
+    try { em.setValue(k, 0); } catch (e) {}
+  }
+}
+function applyEmotion(word) {
+  const vrm = current; if (!vrm || !vrm.expressionManager) return;
+  const em = vrm.expressionManager, map = em.expressionMap || {};
+  const cands = EMO_CANDIDATES[word] || [word];
+  let hit = null;
+  for (const c of cands) {
+    if (map[c]) { hit = c; break; }
+    const lower = String(c).toLowerCase();
+    const k = Object.keys(map).find((n) => n.toLowerCase() === lower);
+    if (k) { hit = k; break; }
+  }
+  clearEmotions(vrm);
+  if (!hit) return;
+  try { em.setValue(hit, 1); } catch (e) {}
+  if (window.__diag) window.__diag('ev=vemo&w=' + encodeURIComponent(word) + '&e=' + encodeURIComponent(hit));
+  emoTimer = 8;
+}
+
+// ---- 口型 ----
+const MOUTH = { ctx: null, analyser: null, buf: null, level: 0, active: false, procUntil: 0, src: null };
+function ensureAC() {
+  if (!MOUTH.ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    MOUTH.ctx = new AC();
+    MOUTH.buf = new Uint8Array(1024);
+  }
+  if (MOUTH.ctx.state === 'suspended') MOUTH.ctx.resume().catch(() => {});
+  return MOUTH.ctx;
+}
+function updateMouth(dt) {
+  const vrm = current; if (!vrm || !vrm.expressionManager) return;
+  const em = vrm.expressionManager, map = em.expressionMap || {};
+  let v = 0;
+  if (MOUTH.active && MOUTH.analyser) {
+    MOUTH.analyser.getByteTimeDomainData(MOUTH.buf);
+    let sum = 0;
+    for (let i = 0; i < MOUTH.buf.length; i++) { const d = (MOUTH.buf[i] - 128) / 128; sum += d * d; }
+    const rms = Math.sqrt(sum / MOUTH.buf.length);
+    v = Math.min(1, rms * 6.5);
+  } else if (performance.now() < MOUTH.procUntil
+             || (window.speechSynthesis && window.speechSynthesis.speaking)) {
+    const t = performance.now() / 1000;
+    v = 0.35 + 0.35 * Math.abs(Math.sin(t * 11.5));
+  }
+  v *= (parseFloat(CFG.mouth) || 1);
+  MOUTH.level += (v - MOUTH.level) * Math.min(1, dt * 18);
+  const L = Math.max(0, Math.min(1, MOUTH.level));
+  const t = performance.now() / 1000;
+  const w = 0.5 + 0.5 * Math.sin(t * 7.5);
+  const set = (n, val) => { if (map[n]) { try { em.setValue(n, val); } catch (e) {} } };
+  set('aa', L * (0.55 + 0.45 * w));
+  set('ih', L * 0.35 * (1 - w));
+  set('ou', L * 0.22);
+  if (emoTimer > 0) { emoTimer -= dt; if (emoTimer <= 0) clearEmotions(vrm); }
+  // 口型诊断：说话过程中每秒上报一次峰值
+  MOUTH.peak = Math.max(MOUTH.peak || 0, L);
+  MOUTH.diagT = (MOUTH.diagT || 0) + dt;
+  if (MOUTH.diagT > 1) {
+    if (MOUTH.peak > 0.15 && window.__diag) window.__diag('ev=vmouth&mx=' + MOUTH.peak.toFixed(2) + '&act=' + (MOUTH.active ? 1 : 0));
+    MOUTH.diagT = 0; MOUTH.peak = 0;
+  }
+}
+
+// ---- 语音 ----
+function stripEmotion(text) {
+  const m = text.match(/^\s*[\[（(]\s*情绪\s*[:：]\s*([^\]）)]+)[\]）)]\s*/);
+  if (m) return { emo: m[1].trim(), rest: text.slice(m[0].length) };
+  const m2 = text.match(/[\[（(]\s*情绪\s*[:：]\s*([^\]）)]+)[\]）)]/);
+  if (m2) return { emo: m2[1].trim(), rest: text.replace(m2[0], '').trim() };
+  return { emo: null, rest: text };
+}
+function guessEmotion(text) {
+  const table = [['开心', /开心|高兴|喜欢|太好了|嘿嘿|哈哈|棒/], ['生气', /生气|讨厌|哼|过分/],
+    ['难过', /难过|伤心|对不起|哭|呜/], ['害羞', /害羞|脸红|羞|别这样/],
+    ['惊讶', /真的吗|居然|惊|哇/], ['困', /困|睡|累/]];
+  for (const [w, re] of table) if (re.test(text)) return w;
+  return null;
+}
+// 只取「她说的」：去掉 *动作* _旁白_ 和（括号），有引号就只念引号里的
+function pickSpoken(text) {
+  let t = String(text || '');
+  t = t.replace(/[（(][^）)]{0,120}[）)]/g, ' ');
+  t = t.replace(/\*[^*]{0,300}\*/g, ' ');
+  t = t.replace(/_[^_]{0,300}_/g, ' ');
+  t = t.replace(/^[ \t]*[^\s:：]{1,14}[ \t]*[:：][ \t]*/gm, '');   // "名字：xxx" 的前缀
+  const q = t.match(/[「『“"][^」』”"]{1,300}[」』”"]/g);
+  if (q && q.length) {
+    t = q.map(function (x) { return x.slice(1, -1).trim(); })
+         .reduce(function (a, b) {
+           if (!a) return b;
+           return a + (/[。！？…~～,，]$/.test(a) ? '' : '，') + b;
+         }, '');
+  }
+  return t.replace(/[「」『』“”"]/g, ' ').replace(/[#`*]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+async function speak(text) {
+  if (!text || CFG.tts === 'off') return;
+  const clean = pickSpoken(text);
+  if (!clean) return;   // 整条都是旁白，不念
+  // 本机服务连不上就歇 60 秒再说，免得每条消息都先等一次失败
+  if (CFG.tts === 'local' && !(window.__ttsDown > Date.now())) {
+    try {
+      const r = await fetch(CFG.ttsBase.replace(/\/$/, '') + '/audio/speech', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(CFG.key ? {} : {}) },
+        body: JSON.stringify({ model: 'tts-1', input: clean, voice: CFG.voice, mode: 'all' }),
+      });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const blob = await r.blob();
+      const ctx = ensureAC(); if (!ctx) throw new Error('no AudioContext');
+      const ab = await blob.arrayBuffer();
+      const audioBuf = await ctx.decodeAudioData(ab.slice(0));
+      const src = ctx.createBufferSource(); src.buffer = audioBuf;
+      const an = ctx.createAnalyser(); an.fftSize = 1024;
+      src.connect(an); an.connect(ctx.destination);
+      MOUTH.analyser = an; MOUTH.active = true; MOUTH.src = src;
+      src.onended = () => { MOUTH.active = false; MOUTH.analyser = null; MOUTH.src = null; };
+      src.start();
+      return;
+    } catch (e) {
+      window.__ttsDown = Date.now() + 60000;
+      if (window.__diag) window.__diag('ev=vttserr&u=' + encodeURIComponent((CFG.ttsBase||'') + '/audio/speech') + '&m=' + encodeURIComponent(e.message));
+      const log = $('chatlog');
+      if (log) { const d = document.createElement('div'); d.className = 'msg sys'; d.textContent = '本机 TTS 失败：' + e.message + '（改用浏览器语音）'; log.appendChild(d); log.scrollTop = 1e9; }
+    }
+  }
+  if (!('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = 'zh-CN'; u.rate = 1.05;
+    MOUTH.procUntil = performance.now() + Math.min(60000, clean.length * 260);
+    u.onend = () => { MOUTH.procUntil = 0; };
+    window.speechSynthesis.speak(u);
+  } catch (e) {}
+}
+
+// ---- 聊天 ----
+const CHAT = { msgs: [], busy: false };
+function chatPush(role, text, cls) {
+  const log = $('chatlog'); if (!log) return;
+  const d = document.createElement('div');
+  d.className = 'msg ' + (cls || (role === 'user' ? 'me' : 'her'));
+  d.textContent = text;
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+async function chatSend() {
+  const inp = $('chatinput'); if (!inp || CHAT.busy) return;
+  const text = inp.value.trim(); if (!text) return;
+  inp.value = '';
+  chatPush('user', text, 'me');
+  CHAT.msgs.push({ role: 'user', content: text });
+  CHAT.busy = true;
+  // 聊天期间先别做空闲小动作，让 AI 的动作/表情优先
+  try { idleRotPause(25000); } catch (e) {}
+  const log = $('chatlog');
+  const typing = document.createElement('div'); typing.className = 'msg sys'; typing.textContent = '…';
+  if (log) { log.appendChild(typing); log.scrollTop = log.scrollHeight; }
+  try {
+    const url = CFG.base.replace(/\/$/, '') + '/chat/completions';
+    const body = { model: CFG.model, temperature: +CFG.temp || 0.85, max_tokens: +CFG.max || 500,
+      messages: [{ role: 'system', content: String(CFG.sys || '') + meshPromptExtra() }].concat(CHAT.msgs.slice(-12)) };
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + CFG.key }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + (await r.text()).slice(0, 120));
+    const j = await r.json();
+    let out = ((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '').trim();
+    if (!out) throw new Error('空回复');
+    const actTag = (out.match(/[\[（(]\s*动作\s*[:：]\s*([^\]）)]+)[\]）)]/) || [])[1] || null;
+    const { emo, rest } = stripEmotion(out);
+    const finalText = stripMeshTags(stripAction(rest || out));
+    CHAT.msgs.push({ role: 'assistant', content: out });
+    typing.remove();
+    chatPush('assistant', finalText, 'her');
+    const emoWord = emo || guessEmotion(finalText);
+    if (emoWord) applyEmotion(emoWord);
+    speak(finalText);
+    // 换装：先认用户直接打的 [换装:xx] 标签，再认她自己说出来的部件名
+    try { applyMeshCommand(text, { onlyTags: true }); } catch (e) {}
+    try { applyMeshCommand(out); } catch (e) {}
+    // 动作触发：用户的请求优先，其次回复里的 [动作:xx]，最后在回复文本里找关键词；AI 触发只播一次
+    const act = detectAction(text) || actTag || detectAction(finalText);
+    if (act) setTimeout(() => runAction(act, { once: true }), 350);
+    if (window.__diag) window.__diag('ev=vchat&emo=' + encodeURIComponent(emoWord || '') + '&len=' + finalText.length);
+  } catch (e) {
+    typing.remove();
+    chatPush('system', '出错了：' + e.message, 'sys');
+    if (!CFG.key) chatPush('system', '还没填 API Key —— 点右侧 ⚙ 填上再发。', 'sys');
+    if (window.__diag) window.__diag('ev=vchaterr&m=' + encodeURIComponent(e.message));
+  } finally {
+    CHAT.busy = false;
+    try { idleRotSchedule(12000); } catch (e) {}
+  }
+}
+
+function openCfg() {
+  $('cfg_base').value = CFG.base; $('cfg_key').value = CFG.key; $('cfg_model').value = CFG.model;
+  $('cfg_sys').value = CFG.sys; $('cfg_temp').value = CFG.temp; $('cfg_max').value = CFG.max;
+  $('cfg_tts').value = CFG.tts; $('cfg_ttsbase').value = CFG.ttsBase; $('cfg_voice').value = CFG.voice;
+  $('cfg_mouth').value = CFG.mouth; $('cfg_mouthval').textContent = (+CFG.mouth).toFixed(1);
+  $('cfg_msg').textContent = '';
+  $('cfgmodal').classList.add('show');
+}
+function keepChatAboveKeyboard() {
+  const dock = $('chatdock');
+  if (!dock || !window.visualViewport) return;
+  const vv = window.visualViewport;
+  const adj = () => {
+    window.__kbH = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    positionDock();
+  };
+  vv.addEventListener('resize', adj);
+  vv.addEventListener('scroll', adj);
+  adj();
+}
+function autoSay() {
+  const q = new URLSearchParams(location.search).get('say');
+  if (!q) return;
+  const dock = $('chatdock');
+  if (dock) dock.classList.remove('min');
+  const inp = $('chatinput');
+  if (inp) inp.value = q;
+  setTimeout(() => chatSend(), 600);
+}
+function wireChat() {
+  const dock = $('chatdock');
+  keepChatAboveKeyboard();
+  $('chattoggle').addEventListener('click', () => dock.classList.toggle('min'));
+  $('chatsend').addEventListener('click', chatSend);
+  $('chatinput').addEventListener('keydown', (e) => { if (e.key === 'Enter') chatSend(); });
+  $('chatinput').addEventListener('focus', () => setTimeout(() => { dock.classList.remove('min'); const log = $('chatlog'); if (log) log.scrollTop = 1e9; }, 120));
+  $('chatset').addEventListener('click', openCfg);
+  $('cfgclose').addEventListener('click', () => $('cfgmodal').classList.remove('show'));
+  $('cfg_mouth').addEventListener('input', () => { $('cfg_mouthval').textContent = (+$('cfg_mouth').value).toFixed(1); });
+  $('cfg_fetch').addEventListener('click', async () => {
+    const base = $('cfg_base').value.replace(/\/$/, '');
+    $('cfg_msg').textContent = '拉取中…';
+    try {
+      const r = await fetch(base + '/models', { headers: { Authorization: 'Bearer ' + $('cfg_key').value } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      const ids = (j.data || []).map((m) => m.id).filter(Boolean);
+      const dl = $('cfg_models'); dl.innerHTML = '';
+      ids.slice(0, 300).forEach((id) => { const o = document.createElement('option'); o.value = id; dl.appendChild(o); });
+      $('cfg_msg').textContent = '拿到 ' + ids.length + ' 个模型，点模型框可以选';
+    } catch (e) { $('cfg_msg').textContent = '拉取失败：' + e.message; }
+  });
+  $('cfg_save').addEventListener('click', () => {
+    CFG.base = $('cfg_base').value.trim(); CFG.key = $('cfg_key').value.trim(); CFG.model = $('cfg_model').value.trim();
+    CFG.sys = $('cfg_sys').value; CFG.temp = +$('cfg_temp').value; CFG.max = +$('cfg_max').value;
+    CFG.tts = $('cfg_tts').value; CFG.ttsBase = $('cfg_ttsbase').value.trim(); CFG.voice = $('cfg_voice').value.trim();
+    CFG.mouth = +$('cfg_mouth').value;
+    saveCfg(); $('cfg_msg').textContent = '已保存'; 
+  });
+  $('cfg_test').addEventListener('click', () => { ensureAC(); speak('你好呀，我是这里的看板娘，今天也一起玩吧。'); });
+}
+
+function rafLoop() {
+  rafSeen = true;
+  requestAnimationFrame(rafLoop);
+  step();
+}
+
+// 对外 API：手机壳（父页面）用它切构图 / 换模型 / 进出舞台
+window.__vrmViewer = {
+  mini: MINI,
+  goView: (k, instant) => goView(k, instant),
+  loadModel: (u, l) => loadModel(u, l),
+  // 进/出完整舞台：on=true 显示 HUD、放开帧率与像素比、切全身、开房间
+  setImmersive(on) {
+    MINI = !on;
+    // 卡片里她正脸朝镜头；进舞台恢复滑块里的朝向（默认 90°）
+    try {
+      const fe = $('faceyaw');
+      if (!on) { _stageYaw = faceYaw || _stageYaw; faceYaw = 0; if (fe) fe.value = '0'; }
+      else { faceYaw = _stageYaw; if (fe) fe.value = String(Math.round(_stageYaw * 180 / Math.PI)); }
+      if (current && current.scene) current.scene.rotation.y = current.baseRotY + faceYaw;
+    } catch (e) {}
+    try { document.documentElement.classList.toggle('mini', !on); } catch (e) {}
+    try { layout(); } catch (e) {}
+    try { renderer.setPixelRatio(on ? pickPR(window.innerWidth, window.innerHeight) : 1); } catch (e) {}
+    try { goView(on ? 'full' : 'half', true); } catch (e) {}
+    if (!on) {
+      // 缩小回卡片：房间收掉、相机回正（小窗里转不了镜头，被挡就全毁了）
+      try { if (ROOM.on) disposeRoom(); } catch (e) {}
+      try { controls.autoRotate = false; } catch (e) {}
+      try { goView('half', true); } catch (e) {}
+    }
+  },
+  // 房间开关（舞台态降级用）
+  setRoom(on) {
+    try { if (on) { if (!ROOM.on) buildRoom(); } else { disposeRoom(); applyBg('#15171c'); goView('full', true); } } catch (e) {}
+  },
+  fps() { return window.__fps || 0; },
+  // 宿主消息桥：表情 / 一次性动作
+  setExpression: (w) => { try { applyEmotion(w); } catch (e) {} },
+  playAction: (n) => { try { runAction(n, { once: true }); } catch (e) {} },
+  // 语音：念一句（内部自己选本机 TTS / 浏览器语音，并驱动口型）
+  speak: (t) => { try { ensureAC(); return speak(String(t || '')); } catch (e) { return null; } },
+  unlockAudio: () => { try { ensureAC(); } catch (e) {} return !!(MOUTH.ctx && MOUTH.ctx.state === 'running'); },
+  setVoice: (v) => { try { CFG.voice = String(v || 'zh-CN-XiaoxiaoNeural'); saveCfg(); } catch (e) {} return CFG.voice; },
+  voiceInfo: () => ({
+    tts: CFG.tts, base: CFG.ttsBase, voice: CFG.voice,
+    running: !!(MOUTH.ctx && MOUTH.ctx.state === 'running'),
+    active: !!MOUTH.active,
+  }),
+  // 给壳用的体检：表情 / 动作 / 帧率
+  stats() {
+    const em = current && current.expressionManager;
+    const map = (em && em.expressionMap) || {};
+    const ex = Object.keys(map).map((k) => (map[k] && map[k].expressionName) || k);
+    const sel = document.getElementById('danceSel');
+    const acts = sel ? Array.from(sel.options).filter((o) => o.value).length : 0;
+    return {
+      title: (current && current.meta && (current.meta.title || current.meta.name)) || '',
+      exprs: ex.length, exprNames: ex, acts,
+      fps: window.__fps || 0,
+    };
+  },
+};
+
+requestAnimationFrame(rafLoop);
+setInterval(() => {
+  // rAF 超过 300ms 没来，说明被浏览器挂起了，这里接手
+  if (performance.now() - lastRenderAt > 300) step();
+}, 40);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) step(); });
+
+// ---------- 交互 ----------
+$('pick').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', (e) => {
+  const fs = Array.from(e.target.files || []);
+  if (fs.length) addFiles(fs);
+  e.target.value = '';
+});
+$('strokeb').addEventListener('click', () => {
+  strokeMode = !strokeMode;
+  controls.enableRotate = !strokeMode;
+  $('strokeb').classList.toggle('on', strokeMode);
+  say(strokeMode ? '抚摸模式：按住拖动会摸它（转视角请用双指）' : '已回到戳/转视角模式');
+});
+try { const lv = $('lightrange'); if (lv && $('lightval')) $('lightval').textContent = lv.value + '%'; } catch (e) {}
+$('lightrange').addEventListener('input', (e) => {
+  lightScale = Number(e.target.value) / 100;
+  applyLight();
+  $('lightval').textContent = e.target.value + '%';
+});
+
+$('meshes').addEventListener('click', () => {
+  $('menupanel').classList.remove('show');
+  $('menub').classList.remove('on');
+  const p = $('meshpanel');
+  p.classList.add('show');
+  $('meshes').classList.add('on');
+  $('meshpanel').scrollTop = 0;
+});
+$('meshwrite').addEventListener('click', writeMeshPrompt);
+$('meshclose').addEventListener('click', () => {
+  $('meshpanel').classList.remove('show');
+  $('meshes').classList.remove('on');
+});
+$('pickanim').addEventListener('click', () => $('fileanim').click());
+$('fileanim').addEventListener('change', (e) => {
+  const f = e.target.files && e.target.files[0];
+  if (f) loadVRMA(f);
+  e.target.value = '';
+});
+// 点击 = 戳，拖动 = 转视角（抚摸模式下拖动 = 抚摸）
+let downPos = null, downTime = 0, lastFocusAt = 0;
+const canvasEl = $('c');
+const _plane = new THREE.Plane();
+const _camDir = new THREE.Vector3();
+const _fp = new THREE.Vector3();
+
+// 用「过焦点的平面」算视线点，比逐帧打网格便宜得多
+function focusFromPointer(clientX, clientY) {
+  const now = performance.now();
+  if (now - lastFocusAt < 50) return;
+  lastFocusAt = now;
+  const rect = canvasEl.getBoundingClientRect();
+  if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return;
+  const ndc = new THREE.Vector2(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1
+  );
+  raycaster.setFromCamera(ndc, camera);
+  camera.getWorldDirection(_camDir);
+  _plane.setFromNormalAndCoplanarPoint(_camDir, controls.target);
+  if (raycaster.ray.intersectPlane(_plane, _fp)) {
+    focusPoint.copy(_fp);
+    focusUntil = performance.now() + 1600;
+  }
+}
+
+canvasEl.addEventListener('pointerdown', (e) => {
+  downPos = { x: e.clientX, y: e.clientY };
+  downTime = performance.now();
+  focusFromPointer(e.clientX, e.clientY);
+});
+canvasEl.addEventListener('pointermove', (e) => {
+  focusFromPointer(e.clientX, e.clientY);
+  if (strokeMode && downPos) strokeAt(e.clientX, e.clientY);
+});
+canvasEl.addEventListener('pointerup', (e) => {
+  if (!downPos) return;
+  const dx = e.clientX - downPos.x;
+  const dy = e.clientY - downPos.y;
+  const held = performance.now() - downTime;
+  downPos = null;
+  if (dx * dx + dy * dy > 144 || held > 450) return;
+  pokeAt(e.clientX, e.clientY);
+});
+canvasEl.addEventListener('pointercancel', () => { downPos = null; });
+
+$('v-full').addEventListener('click', () => goView('full'));
+$('v-half').addEventListener('click', () => goView('half'));
+$('v-face').addEventListener('click', () => goView('face'));
+$('spin').addEventListener('click', () => {
+  controls.autoRotate = !controls.autoRotate;
+  controls.autoRotateSpeed = 1.1;
+  $('spin').classList.toggle('on', controls.autoRotate);
+});
+$('shot').addEventListener('click', () => {
+  renderer.render(scene, camera);
+  const src = renderer.domElement;
+  const out = document.createElement('canvas');
+  out.width = src.width; out.height = src.height;
+  const ctx = out.getContext('2d');
+  const stage = $('stage');
+  const cssColor = stage.style.backgroundColor || '#15171c';
+  ctx.fillStyle = cssColor;
+  ctx.fillRect(0, 0, out.width, out.height);
+  if (bgImageUrl && stage.style.backgroundImage) {
+    const im = new Image();
+    im.onload = () => {
+      const sa = out.width / out.height;
+      const ia = im.width / im.height;
+      let w = out.width, h = out.height, x = 0, y = 0;
+      if (ia > sa) { h = out.height; w = h * ia; x = (out.width - w) / 2; }
+      else { w = out.width; h = w / ia; y = (out.height - h) / 2; }
+      ctx.drawImage(im, x, y, w, h);
+      ctx.drawImage(src, 0, 0);
+      finish();
+    };
+    im.src = bgImageUrl;
+  } else {
+    ctx.drawImage(src, 0, 0);
+    finish();
+  }
+  function finish() {
+    const a = document.createElement('a');
+    a.href = out.toDataURL('image/png');
+    a.download = 'vrm-' + Date.now() + '.png';
+    a.click();
+    say('截图已保存');
+  }
+});
+
+// ---------- 衣柜：一个模型可以有多套（多文件 OR 同模型多套网格） ----------
+const wardrobe = [];      // { label, url, keep }
+let activeIdx = -1;
+
+function renderOutfitChips() {
+  const box = $('outfits');
+  box.innerHTML = '';
+  if (wardrobe.length < 2) { box.classList.add('hide'); return; }
+  box.classList.remove('hide');
+  wardrobe.forEach((w, i) => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (i === activeIdx ? ' on' : '');
+    b.textContent = w.label;
+    b.addEventListener('click', () => { if (i !== activeIdx) loadFromWardrobe(i); });
+    box.appendChild(b);
+  });
+}
+
+function loadFromWardrobe(i) {
+  const w = wardrobe[i];
+  if (!w) return;
+  activeIdx = i;
+  renderOutfitChips();
+  loadModel(w.url, w.label);
+}
+
+function addFiles(files) {
+  let added = 0;
+  files.forEach((f) => {
+    if (!/\.vrm$/i.test(f.name)) return;
+    const label = f.name.replace(/\.vrm$/i, '');
+    if (wardrobe.some((w) => w.label === label)) return;
+    wardrobe.push({ label, url: URL.createObjectURL(f) });
+    added++;
+  });
+  renderOutfitChips();
+  if (added && activeIdx < 0) loadFromWardrobe(wardrobe.length - added);
+  else if (added) say('已加入衣柜：' + added + ' 套');
+}
+
+function openFile(file) { addFiles([file]); }
+
+// ---------- 部件显隐（同模型内多套服装通常就是多个网格） ----------
+// 网格名基本都是英文 / 日文罗马字，这里统一翻成中文：面板显示中文，AI 直接说中文（或发
+// [换装:上衣] 标签）就能触发。翻不出来的可以点面板上的 ✎ 手动改名，映射按「模型|网格名」
+// 存在 localStorage，换模型/重开网页都还在。
+const MESH_ALIAS_KEY = 'vrm_mesh_alias_v2';
+const MESH = { items: [], model: '' };
+
+function meshAliasAll() {
+  try { return JSON.parse(localStorage.getItem(MESH_ALIAS_KEY) || '{}') || {}; } catch (e) { return {}; }
+}
+function meshAliasGet(model, raw) {
+  const s = meshAliasAll();
+  return s[model + '|' + raw] || s['*|' + raw] || '';
+}
+function meshAliasSet(model, raw, cn) {
+  const s = meshAliasAll();
+  const k = model + '|' + raw;
+  if (cn) s[k] = cn; else delete s[k];
+  try { localStorage.setItem(MESH_ALIAS_KEY, JSON.stringify(s)); } catch (e) {}
+}
+
+// [正则, 中文名, 类别]：顺序有意义，越具体的排越前面
+const MESH_DICT = [
+  [/双马尾|twin\s*tail|twintail|ツインテ|(^|[^a-z])twins?([^a-z]|$)/, '双马尾', 'body'],
+  [/背包|背带|back\s*pack|backpack/, '背包', 'cloth'],
+  [/猫耳|猫耳朵|cat\s*ear|cat_?ear|^mimi/, '猫耳', 'body'],
+  [/尾巴|しっぽ|^sippo|(^|[^a-z])tails?([^a-z]|$)/, '尾巴', 'body'],
+  [/头发|髪|^kami|hairs?/, '头发', 'body'],
+  [/领子|衿|^eri|collar/, '领子', 'cloth'],
+  [/蝴蝶结|领结|ribbon|bowtie|necktie|(^|[^a-z])bow([^a-z]|$)/, '蝴蝶结', 'cloth'],
+  [/内裤|胖次|panty|panties/, '内裤', 'cloth'],
+  [/内衣|胸衣|文胸|underwear|(^|[^a-z])bra([^a-z]|$)/, '内衣', 'cloth'],
+  [/袜子|丝袜|socks?|stockings?/, '袜子', 'cloth'],
+  [/鞋子|靴|shoes?|footwear|boots?/, '鞋子', 'cloth'],
+  [/裙子|短裙|半身裙|skirts?/, '裙子', 'cloth'],
+  [/连衣裙|礼服|睡衣|dress|gown/, '连衣裙', 'cloth'],
+  [/上衣|外套|衬衫|卫衣|tops?|shirts?|jackets?|coats?|blouse|sweater/, '上衣', 'cloth'],
+  [/手套|gloves?/, '手套', 'cloth'],
+  [/帽子|hats?|(^|[^a-z])caps?([^a-z]|$)/, '帽子', 'cloth'],
+  [/眼镜|glasses|eyewear/, '眼镜', 'cloth'],
+  [/披风|斗篷|披肩|cape|cloak|mantle/, '披风', 'cloth'],
+  [/武器|weapon|swords?|剑|刀([^a-z]|$)/, '武器', 'other'],
+  [/翅膀|wings?/, '翅膀', 'body'],
+  [/四肢|limbs?/, '四肢', 'body'],
+  [/头部|head([^a-z]|$)/, '头部', 'body'],
+  [/脸|面部|face/, '脸', 'body'],
+  [/身体|素体|^body|bodysuit/, '身体', 'body'],
+];
+
+// GLTFLoader 会把 "Head.baked.baked" 净化成 "Headbakedbaked"，所以 baked 要去干净
+function meshClean(raw) {
+  return String(raw).toLowerCase().replace(/baked/g, ' ').replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function meshAutoMeta(raw) {
+  const s = meshClean(raw);
+  for (const [re, cn, kind] of MESH_DICT) if (re.test(s)) return { cn, kind: kind || 'other' };
+  return { cn: String(raw).replace(/baked/gi, '').replace(/[_\-]+/g, ' ').trim() || '部件', kind: 'other' };
+}
+
+function buildMeshPanel(vrm) {
+  const list = $('meshlist');
+  if (!list) return;
+  list.innerHTML = '';
+  const meshes = [];
+  vrm.scene.traverse((o) => {
+    if ((o.isMesh || o.isSkinnedMesh) && o.name) meshes.push(o);
+  });
+  MESH.items = [];
+  if (!meshes.length) {
+    list.innerHTML = '<div class="mrow">这个模型没有可切换的网格</div>';
+    return;
+  }
+  const model = vrm._label || 'model';
+  MESH.model = model;
+  meshes.sort((a, b) => a.name.localeCompare(b.name));
+  const used = {};
+  meshes.forEach((m) => {
+    const raw = m.name;
+    const auto = meshAutoMeta(raw);
+    const manual = meshAliasGet(model, raw);
+    const base = manual || auto.cn;
+    let cn = base, i = 2;
+    while (used[cn]) cn = base + (i++);
+    used[cn] = 1;
+
+    const row = document.createElement('div');
+    row.className = 'mrow' + (m.visible ? '' : ' off');
+
+    const name = document.createElement('span');
+    name.className = 'mname';
+    name.textContent = cn;
+
+    const rawEl = document.createElement('span');
+    rawEl.className = 'mraw';
+    rawEl.textContent = raw;
+
+    const edit = document.createElement('button');
+    edit.className = 'medit';
+    edit.textContent = '✎';
+    edit.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const v = window.prompt('给这个部件起个中文名（AI 会用它换装；留空恢复自动翻译）', cn);
+      if (v === null) return;
+      meshAliasSet(model, raw, v.trim());
+      buildMeshPanel(vrm);
+    });
+
+    const sw = document.createElement('button');
+    sw.className = 'mswitch' + (m.visible ? ' on' : '');
+
+    const item = { raw, cn, kind: auto.kind, mesh: m, sw, row, name };
+    MESH.items.push(item);
+    sw.addEventListener('click', () => setMeshVisible(item, !item.mesh.visible));
+
+    row.appendChild(name);
+    row.appendChild(rawEl);
+    row.appendChild(edit);
+    row.appendChild(sw);
+    list.appendChild(row);
+  });
+}
+
+function setMeshVisible(item, on) {
+  if (!item || !item.mesh) return;
+  item.mesh.visible = !!on;
+  if (item.sw) item.sw.classList.toggle('on', item.mesh.visible);
+  if (item.row) item.row.classList.toggle('off', !item.mesh.visible);
+}
+function meshSyncPanel() {
+  MESH.items.forEach((it) => {
+    if (it.sw) it.sw.classList.toggle('on', !!it.mesh.visible);
+    if (it.row) it.row.classList.toggle('off', !it.mesh.visible);
+  });
+}
+function meshFind(name, strict) {
+  const n = String(name || '').trim().replace(/^[「『【\[]+|[」』】\]]+$/g, '');
+  if (n.length < 2) return [];
+  if (/^(全部|所有|所有衣服|全部衣服|身上的衣服)$/.test(n)) return MESH.items.filter((i) => i.kind === 'cloth');
+  const exact = MESH.items.filter((i) => i.cn === n || i.raw === n || String(i.raw).toLowerCase() === n.toLowerCase());
+  if (exact.length || strict) return exact;
+  return MESH.items.filter((i) => n.includes(i.cn) || i.cn.includes(n) ||
+    n.toLowerCase().includes(String(i.raw).toLowerCase()));
+}
+function meshPromptExtra() {
+  if (!MESH.items.length) return '';
+  const list = MESH.items.map((i) => i.cn + (i.mesh.visible ? '(穿着)' : '(已脱)')).join('、');
+  return '\n\n【换装】你能控制身上这些部件（网格）的显隐，只有这些中文名可用：' + list +
+    '。要换装就加标签：[换装:上衣] 切换；[换装:上衣=脱] 脱掉；[换装:上衣=穿] 穿上；多个用顿号隔开；[换装:全部=脱] 只留身体。' +
+    '直接说「我脱掉上衣」也能被识别。不要自造名字。';
+}
+function stripMeshTags(text) {
+  return String(text || '').replace(/[\[（(【]\s*(?:换装|换衣|换服|服装|部件|穿衣|露出)\s*[:：][^\]）)】]*[\]）)】]/g, '')
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+// AI 说 / 发标签 → 真正去开关网格。返回做了哪些操作
+function applyMeshCommand(text, opts) {
+  if (!text || !MESH.items.length) return [];
+  const onlyTags = !!(opts && opts.onlyTags);
+  const done = [];
+  const re = /[\[（(【]\s*(?:换装|换衣|换服|服装|部件|穿衣|露出)\s*[:：]\s*([^\]）)】]+)[\]）)】]/g;
+  let m;
+  while ((m = re.exec(text))) {
+    String(m[1]).split(/[,，、;；\/|]+/).forEach((seg) => {
+      let s = seg.trim(); if (!s) return;
+      let state = null;
+      const eq = s.split(/[=:：]/);
+      if (eq.length > 1) {
+        s = eq[0].trim();
+        const st = eq.slice(1).join('').trim();
+        if (/脱|去掉|隐藏|关|off|false|0/.test(st)) state = false;
+        else if (/穿|显示|开|on|true|1/.test(st)) state = true;
+      }
+      if (/^(脱掉|脱下|脱去|脱|去掉|取下|摘掉|隐藏|关掉)/.test(s)) { state = false; s = s.replace(/^(脱掉|脱下|脱去|脱|去掉|取下|摘掉|隐藏|关掉)/, ''); }
+      else if (/^(穿上|穿好|换上|换回|换|显示|打开|加上)/.test(s)) { state = true; s = s.replace(/^(穿上|穿好|换上|换回|换|显示|打开|加上)/, ''); }
+      s = s.trim();
+      if (!s) return;
+      meshFind(s).forEach((it) => {
+        const on = state === null ? !it.mesh.visible : state;
+        setMeshVisible(it, on);
+        done.push(it.cn + (on ? '：穿上' : '：脱下'));
+      });
+    });
+  }
+  if (!done.length && !onlyTags) {
+    // 自然语言：动词 + 中文名（只认面板里真实存在的名字，避免把她闲聊里的词当成指令）
+    const names = MESH.items.map((i) => i.cn).filter((n) => n && n.length >= 2)
+      .sort((a, b) => b.length - a.length)
+      .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (names.length) {
+      const nl = new RegExp('(脱掉|脱下|脱去|脱|穿上|穿好|换上|换回|换|去掉|取下|摘掉|隐藏|显示|露出|打开)' +
+        '\\s*(?:那件|这件|这个|身上的|你的|外面的|里面的)?\\s*(?:[「『【\\[])?(' + names.join('|') + ')', 'g');
+      let k;
+      while ((k = nl.exec(text))) {
+        const verb = k[1];
+        const hits = meshFind(k[2], true);
+        if (!hits.length) continue;
+        const state = /脱|去掉|取下|摘掉|隐藏/.test(verb) ? false : true;
+        hits.forEach((it) => {
+          setMeshVisible(it, state);
+          done.push(it.cn + (state ? '：穿上' : '：脱下'));
+        });
+      }
+    }
+  }
+  if (done.length) {
+    meshSyncPanel();
+    if (MESH.quiet) { MESH.quiet = 0; } else chatPush('system', '换装 · ' + done.join('　'), 'sys');
+    if (window.__diag) window.__diag('ev=vmesh&n=' + done.length + '&d=' + encodeURIComponent(done.join('|')).slice(0, 120));
+  }
+  return done;
+}
+// 把当前部件名单写进人设（自动注入之外的手动备份）
+function writeMeshPrompt() {
+  if (!MESH.items.length) { chatPush('system', '还没有载入模型，先选一个 VRM', 'sys'); return; }
+  const names = MESH.items.map((i) => i.cn).join('、');
+  const block = '【换装】你可以控制身上部件的显隐，只能用这些中文名：' + names +
+    '。换装时在回复里加标签：[换装:上衣=脱] 脱掉、[换装:上衣=穿] 穿上、[换装:上衣] 切换，多个用顿号隔开。';
+  const base = String(CFG.sys || '').replace(/\n*【换装】[^\n]*/g, '').trim();
+  CFG.sys = (base ? base + '\n\n' : '') + block;
+  saveCfg();
+  if ($('cfg_sys')) $('cfg_sys').value = CFG.sys;
+  chatPush('system', '已把「' + names + '」写进人设；发送时还会自动补上最新穿戴状态', 'sys');
+}
+
+// 调试口：控制台里可以直接 __mesh.applyMeshCommand('[换装:上衣=脱]')
+window.__mesh = { MESH, applyMeshCommand, meshFind, setMeshVisible, buildMeshPanel, meshPromptExtra };
+
+buildMotionChips();
+initDanceList();
+initMusicList();
+initModelList();
+wireChat();
+
+let dragDepth = 0;
+window.addEventListener('dragenter', (e) => { e.preventDefault(); dragDepth++; $('drop').classList.add('show'); });
+window.addEventListener('dragleave', (e) => {
+  e.preventDefault(); if (--dragDepth <= 0) { dragDepth = 0; $('drop').classList.remove('show'); }
+});
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0; $('drop').classList.remove('show');
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (!f) return;
+  if (/\.vrma$/i.test(f.name)) loadVRMA(f); else openFile(f);
+});
+
+const bvhParam = new URLSearchParams(location.search).get('bvh');
+const vrmaParam = new URLSearchParams(location.search).get('vrma');
+const q = new URLSearchParams(location.search).get('vrm');
+if (q) {
+  q.split(',').forEach((raw) => {
+    const url = decodeURIComponent(raw.trim());
+    if (!url) return;
+    const label = (url.split('/').pop() || 'model').replace(/\.vrm$/i, '');
+    if (wardrobe.some((w) => w.label === label)) return;
+    wardrobe.push({ label, url, keep: true });
+  });
+  renderOutfitChips();
+  if (wardrobe.length) loadFromWardrobe(0);
+  const poseAt = new URLSearchParams(location.search).get('bvhpose');
+  if (poseAt) { bvh.freeze = parseFloat(poseAt); }
+  if (vrmaParam) {
+    const u = /^https?:|^\//.test(vrmaParam) ? vrmaParam : 'vrm/' + vrmaParam;
+    setTimeout(async () => {
+      try {
+        const r = await fetch(u);
+        const blob = await r.blob();
+        const file = new File([blob], u.split('/').pop(), { type: 'application/octet-stream' });
+        loadVRMA(file);
+      } catch (e) { if (window.__diag) window.__diag('ev=vvrmaerr&m=' + encodeURIComponent(e.message)); }
+    }, 1600);
+  }
+  if (bvhParam) {
+    const u = /^https?:|^\//.test(bvhParam) ? bvhParam : 'kipfel/' + bvhParam;
+    const tryStart = () => { if (current) loadBVH(u); else setTimeout(tryStart, 600); };
+    setTimeout(tryStart, 1500);
+  }
+}
+
+function positionDock() {
+  const dock = $('chatdock'); if (!dock) return;
+  const kbH = window.__kbH || 0;
+  const hudH = window.__hudH || 0;
+  dock.style.bottom = (kbH > 0 ? kbH + 6 : hudH + 8) + 'px';
+}
+function layout() {
+  const w = window.innerWidth;
+  const hudH = $('hud').offsetHeight || 0;
+  window.__hudH = hudH;
+  positionDock();
+  const h = Math.max(180, window.innerHeight - hudH);
+  $('stage').style.bottom = hudH + 'px';
+  renderer.setPixelRatio(MINI ? 1 : pickPR(w, h));
+  renderer.setSize(w, h, false);
+  const c = $('c');
+  c.style.width = w + 'px';
+  c.style.height = h + 'px';
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+layout();
+if (window.ResizeObserver) new ResizeObserver(() => layout()).observe($('hud'));
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', () => setTimeout(layout, 250));
+</script>
+</body>
+</html>

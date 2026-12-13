@@ -412,6 +412,18 @@ function showError(msg) { if (window.__showErr) window.__showErr(msg); else cons
 const MOODS = ['happy', 'angry', 'sad', 'relaxed', 'surprised'];
 const MOOD_LABEL = { happy: '开心', angry: '生气', sad: '难过', relaxed: '放松', surprised: '惊讶' };
 
+
+// 画布像素预算：舞台全屏时 min(dpr,2) 会得到 2000×4400 的缓冲区，手机直接爆显存。
+// 按像素总数封顶，低内存设备再压一档。
+const PX_BUDGET = (navigator.deviceMemory && navigator.deviceMemory <= 4) ? 1.3e6 : 2.2e6;
+function pickPR(w, h) {
+  const dpr = window.devicePixelRatio || 1;
+  const area = Math.max(1, (w | 0) * (h | 0));
+  let pr = Math.min(dpr, 2);
+  while (pr > 1.01 && area * pr * pr > PX_BUDGET) pr = Math.round((pr - 0.25) * 100) / 100;
+  return Math.max(1, pr);
+}
+
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true, preserveDrawingBuffer: true, alpha: true });
@@ -419,9 +431,18 @@ try {
   statusEl.innerHTML = '<b>这个浏览器没有可用的 WebGL</b>，换 Chrome / Edge 再试。';
   throw e;
 }
+
+const _cv = renderer.domElement;
+_cv.addEventListener('webglcontextlost', (ev) => {
+  try { ev.preventDefault(); } catch (e) {}
+  window.__vrmCtxLost = true;
+  try { statusEl.style.display = 'block'; statusEl.textContent = '显存不足，渲染已暂停（退出舞台后恢复）'; } catch (e) {}
+  try { parent.postMessage({ vrmt: 'ctxlost' }, '*'); } catch (e) {}
+}, false);
+
 window.__vrmBoot = true;
 if (window.__diag) window.__diag('ev=boot');
-renderer.setPixelRatio(MINI ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+renderer.setPixelRatio(MINI ? 1 : pickPR(window.innerWidth, window.innerHeight));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setClearColor(0x000000, 0);
@@ -2674,8 +2695,8 @@ window.__vrmViewer = {
       if (current && current.scene) current.scene.rotation.y = current.baseRotY + faceYaw;
     } catch (e) {}
     try { document.documentElement.classList.toggle('mini', !on); } catch (e) {}
-    try { renderer.setPixelRatio(on ? Math.min(window.devicePixelRatio || 1, 2) : 1); } catch (e) {}
     try { layout(); } catch (e) {}
+    try { renderer.setPixelRatio(on ? pickPR(window.innerWidth, window.innerHeight) : 1); } catch (e) {}
     try { goView(on ? 'full' : 'half', true); } catch (e) {}
     if (!on) {
       // 缩小回卡片：房间收掉、相机回正（小窗里转不了镜头，被挡就全毁了）
@@ -3188,7 +3209,7 @@ function layout() {
   positionDock();
   const h = Math.max(180, window.innerHeight - hudH);
   $('stage').style.bottom = hudH + 'px';
-  renderer.setPixelRatio(MINI ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(MINI ? 1 : pickPR(w, h));
   renderer.setSize(w, h, false);
   const c = $('c');
   c.style.width = w + 'px';
