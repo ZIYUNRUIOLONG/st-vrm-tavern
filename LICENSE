@@ -1,21 +1,29 @@
-MIT License
-
+VRM Tavern 看板娘 — Non-Commercial License
 Copyright (c) 2026 VRM Tavern contributors
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+本项目是个人业余兴趣项目，仅供个人、非商业的学习与技术交流使用。
+This project is a personal hobby project for personal, non-commercial learning and
+technical exchange only.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+允许 / Permitted:
+  - 免费下载、阅读、学习源码 / download, read and study the source
+  - 修改供个人学习使用 / modify for personal learning
+  - 在非商业场合分享，须保留署名与本许可 / share non-commercially with attribution
+
+禁止 / Prohibited:
+  - 任何商业用途，包括出售、收费分发、付费功能、商业产品内置、广告变现
+    / any commercial use, including sale, paid distribution, paid features,
+      embedding in commercial products, or monetization
+  - 删除或篡改署名 / removing or altering attribution
+  - 声称这是你的原创 / claiming this as your own work
+
+素材 / Assets:
+  本仓库只含代码，不含 VRM 模型、VRMA 动作、音乐、房间等第三方素材。
+  VRM models, VRMA motion packs, music and room assets are NOT included and
+  remain the property of their respective authors. Obtain them legally yourself.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+IMPLIED. THE AUTHORS ARE NOT LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY
+ARISING FROM THE USE OF THIS SOFTWARE.
+
+See 声明.md for the full statement.
